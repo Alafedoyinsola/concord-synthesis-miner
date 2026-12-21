@@ -28,6 +28,7 @@ curl "http://localhost:8788/synthesis?question=Does+coffee+affect+longevity"
 | Variable | Use |
 |---|---|
 | `LLM_API_KEY`, `LLM_MODEL` | Optional OpenAI-compatible model. Without them, conclusions are quoted. |
+| `KEEP_WARM` | On Render, the service pings itself every 10 minutes so it does not sleep. `0` turns this off. |
 | `LLM_BASE_URL` | Default `https://api.groq.com/openai/v1` |
 
 ## Errors

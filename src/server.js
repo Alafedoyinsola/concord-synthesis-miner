@@ -44,4 +44,8 @@ export const buildServer = () => createServer(async (req, res) => {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT ?? 8788);
   buildServer().listen(port, '0.0.0.0', () => console.log(`Concord listening on ${port}`));
+  // A free host puts an idle service to sleep, and the next caller waits for it to wake. Render sets
+  // RENDER_EXTERNAL_URL; KEEP_WARM=0 turns this off (it uses up the plan's free hours).
+  const self = process.env.RENDER_EXTERNAL_URL;
+  if (self && process.env.KEEP_WARM !== '0') setInterval(() => fetch(`${self}/ping`, { signal: AbortSignal.timeout(30000) }).catch((err) => console.error('keep-warm failed:', err.message)), 10 * 60_000).unref();
 }
