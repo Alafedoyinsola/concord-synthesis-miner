@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import { buildServer } from '../src/server.js';
 
 const real = globalThis.fetch;
-let base; let srv; let down = false; let draft = ''; let sent = '';
+let base; let srv; let down = false; let draft = ''; let fixed = ''; let sent = '';
 const abs = (x) => `${x} ${'Further background text that makes this abstract long enough to be read by the service. '.repeat(3)}`;
 const row = (i, t, a) => ({ id: String(i), source: 'MED', pmid: String(1000 + i), doi: `10.1/${i}`, title: t, pubYear: '2024', citedByCount: 5, abstractText: abs(a), pubTypeList: { pubType: ['Meta-Analysis'] } });
 const ROWS = [row(1, 'Turmeric for knee pain: a meta-analysis', 'Pain fell by 1.2 points.'), row(2, 'Turmeric and knee pain in trials', 'No significant difference in 300 people.'), row(3, 'Knee pain and turmeric extract', 'Pain improved at 12 weeks.'), row(4, 'Turmeric versus ibuprofen for knee pain', 'Effects were similar in 139 people.')];
@@ -14,7 +14,7 @@ before(async () => {
   globalThis.fetch = async (url, o) => {
     const u = String(url);
     if (u.startsWith('http://127.0.0.1')) return real(url, o);
-    if (u.includes('/chat/completions')) { const m = JSON.parse(o.body).messages; if (/literature-search/.test(m[0].content)) return reply({ choices: [{ message: { content: '{"concepts":[["turmeric","curcumin"],["knee pain"]]}' } }] }); sent = m[1].content; return reply({ choices: [{ message: { content: draft } }] }); }
+    if (u.includes('/chat/completions')) { const m = JSON.parse(o.body).messages; if (/literature-search/.test(m[0].content)) return reply({ choices: [{ message: { content: '{"concepts":[["turmeric","curcumin"],["knee pain"]]}' } }] }); sent = m[1].content; if (m.length > 2 && fixed) return reply({ choices: [{ message: { content: fixed } }] }); return reply({ choices: [{ message: { content: draft } }] }); }
     if (down) return reply({}, 503);
     if (u.includes('esearch')) return reply({ esearchresult: { idlist: [] } });
     if (u.includes('europepmc')) return reply({ resultList: { result: /zorblax/.test(u) ? [] : ROWS } });
@@ -41,6 +41,13 @@ test('with a model, false sentences are removed and citations renumbered', async
   assert.match(sent, /^Question: turmeric/);
   assert.equal(body.method, 'model'); assert.ok(!/95%/.test(body.answer)); assert.equal(body.source_count, 3);
   assert.match(body.answer, /\[3\]/); assert.ok(!/\[4\]/.test(body.answer)); assert.match(body.answer, /Drafted by stand-in/);
+});
+
+test('rejected sentences get one correction, which is checked too', async () => {
+  draft = 'Turmeric may ease knee pain. Pain fell by 40% [1]. A trial found no difference [2].';
+  fixed = 'Turmeric may ease knee pain [1][3]. Pain fell by 1.2 points [1]. A trial found no difference [2]. It cured 77% [4].';
+  const { body } = await ask('is turmeric good for knee pain'); fixed = '';
+  assert.equal(body.method, 'model'); assert.match(body.answer, /1\.2 points/); assert.ok(!/40%|77%/.test(body.answer));
 });
 
 test('a draft that mostly fails the check is not used', async () => {

@@ -8,7 +8,7 @@ Answers a research question by combining findings from several published studies
 2. Searches PubMed and Europe PMC live, and OpenAlex and Crossref when few well-matched reviews are found there.
 3. Ranks by topic match, study design, citations and recency. Retracted papers and protocols are left out.
 4. A language model drafts one answer from the abstracts of up to seven studies.
-5. The service checks each sentence. It must cite a listed source, and any figure in it must appear in that source. Sentences that fail are removed.
+5. The service checks each sentence. It must cite a listed source, and any figure in it must appear in that source. Sentences that fail go back to the model once for correction, are checked again, and are removed if they still fail.
 6. If too little survives, or no model is configured, it quotes the studies' own conclusions instead.
 
 The check catches wrong figures and missing citations. It cannot prove that a sentence without figures reads its source correctly.

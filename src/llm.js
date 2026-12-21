@@ -26,7 +26,7 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, temperature: 0, max_tokens: maxTokens }),
+      body: JSON.stringify({ model, messages, temperature: 0, max_tokens: maxTokens, ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) }),
       signal: ctrl.signal,
     });
     if (!res.ok) throw new Error(`LLM: HTTP ${res.status}`);
