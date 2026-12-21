@@ -1,7 +1,7 @@
 // Chooses which studies to read: on topic first, then stronger designs, then citations and recency.
 import { UpstreamError } from './http.js';
 import { stem, words } from './question.js';
-import { crossref, europePmc, openAlex } from './sources/papers.js';
+import { crossref, europePmc, openAlex, pubMed } from './sources/papers.js';
 
 const DESIGN = { 'systematic review or meta-analysis': 3, 'randomised trial': 2, review: 1.5, study: 1, preprint: 0.5 };
 export const MAX_SOURCES = 7;
@@ -39,15 +39,34 @@ const esc = (t) => (/^[a-z0-9]+$/i.test(t) ? t : `"${t}"`);
 const field = (cs, f) => cs.map((c) => `(${c.slice(0, 7).map((t) => `${f}:${esc(t)}`).join(' OR ')})`).join(' AND ');
 const REVIEWS = '(PUB_TYPE:"meta-analysis" OR PUB_TYPE:"systematic review" OR TITLE:"meta-analysis" OR TITLE:"systematic review")';
 
+const pm = (cs, f) => cs.map((c) => `(${c.slice(0, 7).map((t) => `"${t}"[${f}]`).join(' OR ')})`).join(' AND ');
+
+// a database that is down is left alone for five minutes, so an outage does not slow every answer
+const rest = new Map();
+const resting = (name) => (rest.get(name) ?? 0) > Date.now();
+
 export async function retrieve(ask) {
   const { terms, concepts } = ask;
   const failed = [];
   const read = [];
-  const get = async (name, run) => { try { const r = await run(); if (!read.includes(name)) read.push(name); return r; } catch { if (!failed.includes(name)) failed.push(name); return []; } };
-  let pool = (await Promise.all([
-    get('Europe PMC', () => europePmc(`${field(concepts, 'TITLE')} AND ${REVIEWS}`)),
-    get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${field(concepts, 'TITLE_ABS')}`)),
-    get('Europe PMC', () => europePmc(`${field(concepts, 'TITLE_ABS')} AND ${REVIEWS}`)),
+  const get = async (name, run) => {
+    try {
+      if (resting(name)) throw new Error('skipped after a recent failure');
+      const r = await run();
+      if (!read.includes(name)) read.push(name);
+      return r;
+    } catch (err) {
+      if (!resting(name)) { if (!/HTTP 429/.test(err.message)) rest.set(name, Date.now() + 300_000); console.error(`${name} failed: ${err.message}`); }
+      if (!failed.includes(name)) failed.push(name);
+      return [];
+    }
+  };
+  const pool = (await Promise.all([
+    get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}`])),
+    get('Europe PMC', async () => (await Promise.all([
+      europePmc(`${field(concepts, 'TITLE')} AND ${REVIEWS}`),
+      europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${field(concepts, 'TITLE_ABS')}`),
+    ])).flat()),
   ])).flat();
   let best = rank(pool, ask);
   // few well-matched reviews usually means the subject is outside life science
@@ -55,6 +74,6 @@ export async function retrieve(ask) {
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms)), get('Crossref', () => crossref(terms))]);
     best = rank(pool.concat(...wide), ask);
   }
-  if (!read.length) throw new UpstreamError(failed.join(', '), 'no study database could be read');
+  if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
   return { papers: best.slice(0, MAX_SOURCES), read, failed };
 }

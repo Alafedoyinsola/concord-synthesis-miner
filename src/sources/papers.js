@@ -1,6 +1,6 @@
-// Finds published studies. Europe PMC (PubMed, PMC and preprints) first; OpenAlex, then Crossref, for
-// subjects it covers thinly. Every record keeps its abstract, because only text read here is cited.
-import { cached, getJson } from '../http.js';
+// Finds published studies. PubMed and Europe PMC (which adds PMC and preprints) first; OpenAlex and
+// Crossref for subjects they cover thinly. Every record keeps its abstract, because only text read here is cited.
+import { cached, getJson, getText } from '../http.js';
 
 const clean = (s) => String(s ?? '').replace(/&lt;(\/?(?:sub|sup|i|b|em|h4)\b[^&]*)&gt;/gi, '<$1>').replace(/<h4>(.*?)<\/h4>/gi, ' $1: ').replace(/<\/?(?:sub|sup|i|b|em)>/gi, '').replace(/<\/?[a-z][^>]*>/gi, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const kindOf = (types, title) => {
@@ -16,7 +16,7 @@ const kindOf = (types, title) => {
 
 export async function europePmc(query, size = 15) {
   return cached(`epmc|${size}|${query}`, 6 * 3600_000, async () => {
-    const r = await getJson('Europe PMC', `https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=core&pageSize=${size}&query=${encodeURIComponent(query)}`, { timeoutMs: 12000 });
+    const r = await getJson('Europe PMC', `https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=core&pageSize=${size}&query=${encodeURIComponent(query)}`, { timeoutMs: 6000, attempts: 1 });
     return (r.resultList?.result ?? []).filter((a) => a.abstractText && a.title).map((a) => ({
       title: clean(a.title).replace(/\.$/, ''), year: Number(a.pubYear) || null, cites: a.citedByCount ?? 0, abstract: clean(a.abstractText),
       kind: kindOf(a.pubTypeList?.pubType ?? [], a.title), doi: a.doi?.toLowerCase() ?? null, via: 'Europe PMC',
@@ -30,7 +30,7 @@ const unInvert = (ix) => { const out = []; for (const [w, ps] of Object.entries(
 
 export async function openAlex(terms) {
   return cached(`oa|${terms.join(' ')}`, 24 * 3600_000, async () => {
-    const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=20&filter=has_abstract:true,is_retracted:false&select=id,doi,title,publication_year,type,cited_by_count,abstract_inverted_index&search=${encodeURIComponent(terms.join(' '))}`, { timeoutMs: 12000 });
+    const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=20&filter=has_abstract:true,is_retracted:false&select=id,doi,title,publication_year,type,cited_by_count,abstract_inverted_index&search=${encodeURIComponent(terms.join(' '))}`, { timeoutMs: 6000, attempts: 1 });
     return (r.results ?? []).filter((a) => a.title).map((a) => ({
       title: clean(a.title), year: a.publication_year ?? null, cites: a.cited_by_count ?? 0, abstract: clean(unInvert(a.abstract_inverted_index)),
       kind: kindOf([a.type ?? ''], a.title), doi: a.doi?.replace('https://doi.org/', '').toLowerCase() ?? null, via: 'OpenAlex', journal: null, url: a.doi ?? a.id,
@@ -40,10 +40,41 @@ export async function openAlex(terms) {
 
 export async function crossref(terms) {
   return cached(`cr|${terms.join(' ')}`, 24 * 3600_000, async () => {
-    const r = await getJson('Crossref', `https://api.crossref.org/works?rows=20&filter=has-abstract:true&select=DOI,title,abstract,published,is-referenced-by-count,type,container-title&query=${encodeURIComponent(terms.join(' '))}`, { timeoutMs: 12000 });
+    const r = await getJson('Crossref', `https://api.crossref.org/works?rows=20&filter=has-abstract:true&select=DOI,title,abstract,published,is-referenced-by-count,type,container-title&query=${encodeURIComponent(terms.join(' '))}`, { timeoutMs: 6000, gapMs: 1050 });
     return (r.message?.items ?? []).filter((a) => a.title?.[0]).map((a) => ({
       title: clean(a.title[0]), year: a.published?.['date-parts']?.[0]?.[0] ?? null, cites: a['is-referenced-by-count'] ?? 0, abstract: clean(a.abstract).replace(/^abstract:?\s*/i, ''),
       kind: kindOf([a.type ?? ''], a.title[0]), doi: a.DOI?.toLowerCase() ?? null, via: 'Crossref', journal: a['container-title']?.[0] ?? null, url: `https://doi.org/${a.DOI}`,
     }));
+  });
+}
+
+const EU = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
+const decode = (x) => String(x ?? '').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&quot;/g, '"').replace(/&apos;/g, "'");
+const tag = (x, name) => x.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`))?.[1] ?? '';
+
+export function parsePubMed(xml) {
+  return xml.split(/<PubmedArticle>/).slice(1).map((whole) => {
+    const x = whole.split('<PubmedData>')[0]; // what follows holds the reference list, with other papers' ids
+    const pmid = clean(tag(x, 'PMID'));
+    const title = clean(decode(tag(x, 'ArticleTitle'))).replace(/\.$/, '');
+    const parts = [...tag(x, 'Abstract').matchAll(/<AbstractText\b([^>]*)>([\s\S]*?)<\/AbstractText>/g)]
+      .map((m) => { const label = m[1].match(/\bLabel="([^"]*)"/)?.[1]; return `${label ? `${label}: ` : ''}${clean(decode(m[2]))}`; });
+    const types = [...x.matchAll(/<PublicationType\b[^>]*>([^<]*)</g)].map((m) => m[1]);
+    const date = tag(x, 'PubDate');
+    return {
+      title, year: Number(tag(date, 'Year') || tag(date, 'MedlineDate').slice(0, 4)) || null, cites: 0, abstract: parts.join(' '), kind: kindOf(types, title),
+      doi: x.match(/<ELocationID\b[^>]*EIdType="doi"[^>]*>([^<]*)</)?.[1]?.toLowerCase() ?? null, via: 'PubMed', journal: clean(decode(tag(tag(x, 'Journal'), 'Title'))) || null,
+      url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
+    };
+  }).filter((p) => p.title && p.abstract);
+}
+
+/** Runs the searches side by side, then reads every record found in one request (NCBI allows 3 a second). */
+export async function pubMed(queries, size = 14) {
+  return cached(`pm|${size}|${queries.join('|')}`, 6 * 3600_000, async () => {
+    const opts = { timeoutMs: 6000, gapMs: 420, retry400: true };
+    const found = await Promise.all(queries.map((q) => getJson('PubMed', `${EU}/esearch.fcgi?db=pubmed&retmode=json&sort=relevance&tool=concord-synthesis&retmax=${size}&term=${encodeURIComponent(q)}`, opts)));
+    const ids = [...new Set(found.flatMap((r) => r.esearchresult?.idlist ?? []))];
+    return ids.length ? parsePubMed(await getText('PubMed', `${EU}/efetch.fcgi?db=pubmed&retmode=xml&tool=concord-synthesis&id=${ids.join(',')}`, opts)) : [];
   });
 }

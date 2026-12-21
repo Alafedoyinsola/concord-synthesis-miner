@@ -5,7 +5,7 @@ Answers a research question by combining findings from several published studies
 ## How it works
 
 1. Reads the topic out of the question, with the synonyms study titles use.
-2. Searches Europe PMC live, and OpenAlex and Crossref when few well-matched reviews are found there.
+2. Searches PubMed and Europe PMC live, and OpenAlex and Crossref when few well-matched reviews are found there.
 3. Ranks by topic match, study design, citations and recency. Retracted papers and protocols are left out.
 4. A language model drafts one answer from the abstracts of up to seven studies.
 5. The service checks each sentence. It must cite a listed source, and any figure in it must appear in that source. Sentences that fail are removed.
@@ -40,4 +40,4 @@ Reads abstracts, not full papers, and does not pool results statistically. Not a
 
 ## Licence
 
-MIT for the code. Records from Europe PMC, OpenAlex and Crossref keep their own terms. Built with Claude Code.
+MIT for the code. Records from PubMed, Europe PMC, OpenAlex and Crossref keep their own terms. Built with Claude Code.

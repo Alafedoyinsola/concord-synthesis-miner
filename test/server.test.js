@@ -16,6 +16,7 @@ before(async () => {
     if (u.startsWith('http://127.0.0.1')) return real(url, o);
     if (u.includes('/chat/completions')) { const m = JSON.parse(o.body).messages; if (/literature-search/.test(m[0].content)) return reply({ choices: [{ message: { content: '{"concepts":[["turmeric","curcumin"],["knee pain"]]}' } }] }); sent = m[1].content; return reply({ choices: [{ message: { content: draft } }] }); }
     if (down) return reply({}, 503);
+    if (u.includes('esearch')) return reply({ esearchresult: { idlist: [] } });
     if (u.includes('europepmc')) return reply({ resultList: { result: /zorblax/.test(u) ? [] : ROWS } });
     return reply(u.includes('openalex') ? { results: [] } : { message: { items: [] } });
   };
@@ -55,4 +56,14 @@ test('error cases are real HTTP errors', async () => {
   down = true; const r = await ask('beetroot and stamina'); down = false;
   assert.equal(r.status, 502); assert.match(r.body.answer, /not a finding/);
   assert.equal((await fetch(`${base}/nope`)).status, 404);
+});
+
+test('an outage at one database is named and does not stop the answer', async () => {
+  const f = globalThis.fetch;
+  globalThis.fetch = async (u, o) => (String(u).includes('esearch') ? reply({}, 503) : f(u, o));
+  // the previous test left every database resting; move the clock past that
+  const now = Date.now; Date.now = () => now() + 310_000;
+  const { status, body } = await ask('turmeric extract and knee pain');
+  Date.now = now; globalThis.fetch = f;
+  assert.equal(status, 200); assert.equal(body.source_count, 4); assert.match(body.answer, /PubMed could not be read/);
 });

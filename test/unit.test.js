@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readQuestion } from '../src/question.js';
+import { parsePubMed } from '../src/sources/papers.js';
 import { rank } from '../src/retrieve.js';
 import { checkDraft, keySentence } from '../src/synthesis.js';
 
@@ -45,4 +46,17 @@ test('ranking drops retracted papers, protocols, duplicates and off-topic papers
 
 test('the quoted sentence is the conclusion', () => {
   assert.equal(keySentence(P[0], [['coffee'], ['mortality']]), 'Coffee was associated with lower mortality.');
+});
+
+test('PubMed records are read with labels, entities and their own DOI', () => {
+  const xml = '<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID Version="1">42</PMID><Article><Journal><JournalIssue><PubDate><Year>2023</Year></PubDate></JournalIssue><Title>J Test</Title></Journal><ArticleTitle>Tea &amp; sleep: H<sub>2</sub>O.</ArticleTitle><ELocationID EIdType="doi" ValidYN="Y">10.1/ABC</ELocationID><Abstract><AbstractText Label="RESULTS" NlmCategory="RESULTS">Rose by 5&#xb7;2 (p&lt;0.05).</AbstractText><AbstractText Label="CONCLUSIONS">It helps.</AbstractText></Abstract><PublicationTypeList><PublicationType UI="x">Meta-Analysis</PublicationType></PublicationTypeList></Article></MedlineCitation><PubmedData><ArticleIdList><ArticleId IdType="doi">10.9/other</ArticleId></ArticleIdList></PubmedData></PubmedArticle></PubmedArticleSet>';
+  const [p] = parsePubMed(xml);
+  assert.equal(p.title, 'Tea & sleep: H2O'); assert.equal(p.year, 2023); assert.equal(p.doi, '10.1/abc');
+  assert.equal(p.abstract, 'RESULTS: Rose by 5·2 (p<0.05). CONCLUSIONS: It helps.'); assert.equal(p.kind, 'systematic review or meta-analysis');
+});
+
+test('citation style and unusual characters do not cost a correct sentence', () => {
+  const r = checkDraft('Coffee was linked to lower mortality, risk ratio 0.85. [1] Data covered 1\u202f279\u202f804 people【1】. Caffeine showed no clear effect in 412 patients.[2]', P);
+  assert.equal(r.dropped.length, 0); assert.equal(r.kept, 3);
+  assert.equal(checkDraft('It cut deaths by 40%. [1]', P).kept, 0);
 });

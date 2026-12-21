@@ -26,21 +26,31 @@ async function once(url, { method = 'GET', body, headers = {}, timeoutMs = 20000
   }
 }
 
+// Sources that allow only so many requests a second get them spaced out, whoever asks.
+const next = new Map();
+async function turn(source, gapMs) {
+  if (!gapMs) return;
+  const at = Math.max(Date.now(), next.get(source) ?? 0);
+  next.set(source, at + gapMs);
+  if (at > Date.now()) await new Promise((r) => setTimeout(r, at - Date.now()));
+}
+
 export async function request(source, url, opts = {}) {
   let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < (opts.attempts ?? 2); attempt++) {
     try {
+      await turn(source, opts.gapMs);
       const res = await once(url, opts);
       if (res.status === 404 && opts.allow404) return res;
-      if (res.status >= 500 || res.status === 429) {
+      if (res.status >= 500 || res.status === 429 || (res.status === 400 && opts.retry400)) {
         lastErr = new UpstreamError(source, `HTTP ${res.status}`);
-        await new Promise((r) => setTimeout(r, 600));
+        await new Promise((r) => setTimeout(r, res.status === 429 ? 1200 : 600));
         continue;
       }
       if (!res.ok) throw new UpstreamError(source, `HTTP ${res.status}`);
       return res;
     } catch (err) {
-      if (err instanceof UpstreamError && !String(err.message).match(/HTTP 5|HTTP 429/)) throw err;
+      if (err instanceof UpstreamError && !String(err.message).match(/HTTP 5|HTTP 429|HTTP 400/)) throw err;
       lastErr = err instanceof UpstreamError ? err : new UpstreamError(source, err.name === 'AbortError' ? 'timed out' : err.message);
     }
   }

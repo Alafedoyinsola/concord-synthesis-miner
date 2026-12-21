@@ -29,11 +29,17 @@ export function keySentence(p, concepts = []) {
 const NUM = /\d+(?:[.,·]\d+)*/g;
 const nums = (s) => (String(s).replace(/(\d)[·](\d)/g, '$1.$2').replace(/(\d),(?=\d{3}\b)/g, '$1').match(NUM) ?? []).map((n) => String(Number(n.replace(',', '.'))));
 
+/** Models vary in brackets, dashes, spaces and where the citation goes; make them uniform before checking. */
+export const tidy = (d) => String(d)
+  .replace(/【\s*(\d+)[^】]*】/g, '[$1]').replace(/[\u2010\u2011\u2212]/g, '-').replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))/g, '$1').replace(/[\u00a0\u2009\u202f]/g, ' ')
+  .replace(/\*\*/g, '').replace(/\((\d+(?:\s*,\s*\d+)*)\)(?=[.;,])/g, (m, g) => (g.split(',').every((n) => Number(n) <= 9) ? `[${g}]` : m))
+  .replace(/([.!?])\s*((?:\[[\d\s,–-]+\]\s*)+)(?=\s|$|[A-Z])/g, (_, dot, c) => ` ${c.trim()}${dot} `);
+
 /** Keep only sentences whose citations exist and whose figures are in a cited source. */
 export function checkDraft(draft, papers) {
   const kept = [];
   const dropped = [];
-  for (const raw of String(draft).replace(/\*\*|^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
+  for (const raw of tidy(draft).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
     const line = [];
     for (const s of sentences(raw)) {
       const cites = [...s.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).flatMap((x) => { const [a, b] = x.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: Math.max(0, Math.min(b - a + 1, 20)) }, (_, i) => a + i) : [a]; }));
@@ -62,7 +68,7 @@ async function plan(ask) {
   if (!llmEnabled()) return ask;
   try {
     const out = await chat([
-      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about, most specific first. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Leave out words about the task itself, such as studies, evidence, summarise, effect.' },
+      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about, most specific first. An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Leave out words about the task itself, such as studies, evidence, summarise, effect.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700 });
     const c = JSON.parse(out.match(/\{[\s\S]*\}/)[0]).concepts.slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length);
@@ -107,6 +113,7 @@ export async function synthesise(input) {
     try {
       const c = checkDraft(await draft(ask, papers), papers);
       removed = c.dropped.length;
+      if (removed) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
       if (c.kept >= 3 && cited(c.text).size >= 2) {
         // renumber to the sources the surviving text really cites
         const order = [...cited(c.text)].sort((a, b) => a - b);

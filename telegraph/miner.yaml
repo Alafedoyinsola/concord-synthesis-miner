@@ -7,8 +7,8 @@ base_url: https://concord-synthesis.onrender.com
 description: >-
   Answers a research question by combining findings from several published
   studies, for research and comparison (not medical or financial advice).
-  Searches Europe PMC (PubMed, PubMed Central and preprints) live, plus
-  OpenAlex and Crossref for subjects outside life science, prefers systematic
+  Searches PubMed and Europe PMC (which adds preprints) live, plus OpenAlex
+  and Crossref for subjects outside life science, prefers systematic
   reviews and meta-analyses, and leaves out retracted papers and protocols.
   Returns one answer with numbered citations: the direct answer, where the
   sources agree, where they differ, and how certain it is, followed by the
