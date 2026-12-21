@@ -1,0 +1,10 @@
+{
+  "name": "concord-synthesis-miner",
+  "version": "1.0.0",
+  "description": "Telegraph miner: synthesises findings across published studies, with checked citations.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node src/server.js", "test": "node --test test/*.test.js", "test:live": "node scripts/live.js" },
+  "license": "MIT"
+}

@@ -1,2 +1,43 @@
-# concord-synthesis-miner
-Telegraph miner: synthesises findings across published studies, with checked citations
+# Concord: evidence synthesis for Telegraph
+
+Answers a research question by combining findings from several published studies, with a numbered citation on every sentence. Serves `RESEARCH_SYNTHESIS_GENERAL`.
+
+## How it works
+
+1. Reads the topic out of the question, with the synonyms study titles use.
+2. Searches Europe PMC live, and OpenAlex and Crossref when few well-matched reviews are found there.
+3. Ranks by topic match, study design, citations and recency. Retracted papers and protocols are left out.
+4. A language model drafts one answer from the abstracts of up to seven studies.
+5. The service checks each sentence. It must cite a listed source, and any figure in it must appear in that source. Sentences that fail are removed.
+6. If too little survives, or no model is configured, it quotes the studies' own conclusions instead.
+
+The check catches wrong figures and missing citations. It cannot prove that a sentence without figures reads its source correctly.
+
+## Run it
+
+Node 20 or later, no dependencies.
+
+```
+npm test
+npm start
+curl "http://localhost:8788/synthesis?question=Does+coffee+affect+longevity"
+```
+
+`npm run test:live` asks real questions of the real databases.
+
+| Variable | Use |
+|---|---|
+| `LLM_API_KEY`, `LLM_MODEL` | Optional OpenAI-compatible model. Without them, conclusions are quoted. |
+| `LLM_BASE_URL` | Default `https://api.groq.com/openai/v1` |
+
+## Errors
+
+400: no question or no topic. 502: no study database could be read, which is never reported as "no evidence". Fewer than two relevant studies: a normal answer that says so.
+
+## Limits
+
+Reads abstracts, not full papers, and does not pool results statistically. Not a formal systematic review, and not medical or financial advice. OpenAlex allows a limited number of free searches a day; Crossref is searched alongside it.
+
+## Licence
+
+MIT for the code. Records from Europe PMC, OpenAlex and Crossref keep their own terms. Built with Claude Code.

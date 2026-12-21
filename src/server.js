@@ -1,0 +1,47 @@
+/**
+ * Concord: a Telegraph miner that synthesises findings across published studies.
+ *   GET|POST /synthesis?question=...   RESEARCH_SYNTHESIS_GENERAL
+ *   GET      /health, /ping, /miner.yaml
+ * Errors: 400 bad input, 502 no study database could be read (never reported as "no evidence").
+ */
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { InputError, UpstreamError } from './http.js';
+import { synthesise } from './synthesis.js';
+
+const send = (res, status, body) => { const json = JSON.stringify(body); res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(json) }); res.end(json); };
+
+async function readInput(req, url) {
+  const input = Object.fromEntries(url.searchParams);
+  if (req.method !== 'POST') return input;
+  let raw = '';
+  for await (const chunk of req) { raw += chunk; if (raw.length > 16384) throw new InputError('request body is larger than 16 KB'); }
+  if (!raw.trim()) return input;
+  let body;
+  try { body = JSON.parse(raw); } catch { throw new InputError('request body is not JSON'); }
+  const flat = body?.params ?? body?.input ?? body;
+  return { ...input, ...(typeof flat === 'object' && flat ? flat : {}) };
+}
+
+export const buildServer = () => createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  try {
+    if (url.pathname === '/ping') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
+    if (url.pathname === '/' || url.pathname === '/health') return send(res, 200, { ok: true, name: 'Concord', intents: { '/synthesis': 'RESEARCH_SYNTHESIS_GENERAL' }, sources: ['Europe PMC', 'OpenAlex', 'Crossref'] });
+    if (url.pathname === '/miner.yaml') { const b = await readFile(new URL('../telegraph/miner.yaml', import.meta.url)); res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', 'content-length': b.length }); return res.end(b); }
+    if (url.pathname !== '/synthesis') return send(res, 404, { error: 'NO_ROUTE', message: `no endpoint ${url.pathname}` });
+    if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: 'METHOD', message: 'use GET or POST' });
+    return send(res, 200, await synthesise(await readInput(req, url)));
+  } catch (err) {
+    if (err instanceof InputError) return send(res, 400, { answer: `Not answered: ${err.message}.`, error: 'INVALID_INPUT', message: err.message });
+    if (err instanceof UpstreamError) return send(res, 502, { answer: `Not answered: ${err.message}. This is not a finding about the question.`, error: 'UPSTREAM_UNAVAILABLE', message: err.message });
+    console.error(err);
+    return send(res, 500, { answer: 'Not answered: internal error.', error: 'INTERNAL', message: 'internal error' });
+  }
+});
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const port = Number(process.env.PORT ?? 8788);
+  buildServer().listen(port, '0.0.0.0', () => console.log(`Concord listening on ${port}`));
+}

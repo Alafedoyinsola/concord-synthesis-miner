@@ -1,0 +1,114 @@
+version: "1"
+kind: miner
+slug: concord-synthesis
+protocol: generic
+name: Concord (evidence synthesis from published studies)
+base_url: https://concord-synthesis.onrender.com
+description: >-
+  Answers a research question by combining findings from several published
+  studies, for research and comparison (not medical or financial advice).
+  Searches Europe PMC (PubMed, PubMed Central and preprints) live, plus
+  OpenAlex and Crossref for subjects outside life science, prefers systematic
+  reviews and meta-analyses, and leaves out retracted papers and protocols.
+  Returns one answer with numbered citations: the direct answer, where the
+  sources agree, where they differ, and how certain it is, followed by the
+  reference list. A language model drafts the text from the abstracts, and
+  every sentence is then checked: it must cite a listed source, and any figure
+  in it must appear in that source, or it is removed. If too little survives,
+  the studies' own conclusions are quoted instead. Reads abstracts, not full
+  papers. When fewer than two relevant studies are found it says so. A
+  database that cannot be read is an error, never "no evidence".
+
+docs:
+  repository: https://github.com/Alafedoyinsola/concord-synthesis-miner
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+cache_ttl_sec: 1800
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: The question may be at most 1000 characters.
+    param: question
+    property: length
+    value_num: 1000
+    operator: lte
+
+errors:
+  message_path: message
+  code_path: error
+
+endpoints:
+  - path: /synthesis
+    external_path: /synthesis
+    method: GET
+    intents: [RESEARCH_SYNTHESIS_GENERAL]
+    description: >-
+      RESEARCH_SYNTHESIS_GENERAL. Pass ?question= in plain words, e.g.
+      "Summarize what the latest studies say about coffee's effect on
+      longevity, across multiple sources". Returns answer (a cited synthesis
+      and its reference list), source_count, sources (study links) and brief.
+      HTTP 400 when no topic can be read, 502 when no database answers.
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: [RESEARCH_SYNTHESIS_GENERAL]
+            description: The research question exactly as asked.
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: The research question in plain words.
+
+output_schema:
+  type: object
+  properties:
+    answer:
+      type: string
+      description: The synthesis with numbered citations, its basis, and the reference list.
+    source_count:
+      type: integer
+      description: How many studies the answer cites.
+    sources:
+      type: array
+      items: { type: string }
+      description: Links to the cited studies, in citation order.
+    brief:
+      type: string
+      maxLength: 80
+      description: One line of at most 80 characters.
+    error:
+      type: string
+    message:
+      type: string
+
+intent_mapping:
+  RESEARCH_SYNTHESIS_GENERAL:
+    endpoint: /synthesis
+    input:
+      question:
+        from: question
+        how: The research question exactly as asked.
+    output:
+      answer: { path: answer }
+      source_count: { path: source_count }
+      sources: { path: sources }
+      brief: { path: brief }
+
+semantics:
+  signal_mapping:
+    label_field: brief
+    reason_field: answer
+  supported_intents:
+    - RESEARCH_SYNTHESIS_GENERAL

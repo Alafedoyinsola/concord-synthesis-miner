@@ -1,0 +1,58 @@
+// Turns a request ("Summarize what the latest studies say about X across multiple sources") into the
+// words worth searching for, and notes whether it asks for recent work.
+const BOILER = [
+  /\b(?:please|kindly|can you|could you|i need|i want|give me|provide|write|prepare|produce)\b/gi,
+  /\b(?:summari[sz]e|synthesi[sz]e|review|compare|combine|integrate|gather|collect|consolidate|describe|explain|discuss|assess|evaluate|outline|analy[sz]e)\b(?:\s+and\s+\b(?:summari[sz]e|synthesi[sz]e|review|compare)\b)?/gi,
+  /\b(?:the\s+)?(?:latest|recent|current|newest|available|existing|published|peer[- ]reviewed|scientific|academic|empirical|key|main|major)\b/gi,
+  /\b(?:research|stud(?:y|ies)|evidence|literature|findings?|papers?|publications?|sources?|reviews?|meta[- ]analys[ei]s|consensus|state of the art|overview|synthesis|summary|conclusions?)\b/gi,
+  /\b(?:across|from|using|based on|drawing on)\s+(?:multiple|several|various|different|independent|at least \w+)\b/gi,
+  /\b(?:multiple|several|various|different|independent)\b/gi,
+  /\b(?:say|says|said|show|shows|suggest|suggests|tell us|know|known|report|indicate|conclude)s?\b/gi,
+  /\b(?:into|as)\s+(?:a|one)\s+(?:combined|single|short|brief|coherent)\s+(?:answer|paragraph)?\b/gi,
+];
+const STOP = new Set('a an the of on in to for with by at as is are was were be been do does did has have had what which who how why when where whether that this these those it its their there and or but not vs versus between among about regarding concerning over under into than then from up down out more most less very can could will would should may might must also any all some each other such one two three we us our you your i me my people'.split(' '));
+// words that carry little topic on their own: searched only when nothing better is left
+const WEAK = new Set('effect effects impact impacts influence role relationship association associations link outcome outcomes benefit benefits risk risks use using used improve improves reduce reduces increase increases affect affects cause causes works better best effective effectiveness efficacy safety including across agree disagree where harm harms harmful hike hikes raise raising change changes'.split(' '));
+
+export const words = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’]s\b/g, '').split(/[^a-z0-9.+-]+/).map((w) => w.replace(/^[.+-]+|[.-]+$/g, '')).filter(Boolean);
+export const stem = (w) => (w.length > 4 ? w.replace(/(?:ies|y)$/, 'i').replace(/(?:ing|ed|es|s)$/, '') : w.replace(/s$/, ''));
+
+// Everyday words and the ones study titles use for the same thing. A language model, when configured,
+// proposes these for each question instead; this list is what is used without one.
+const SAME = [
+  ['longevity', 'mortality', 'lifespan', 'life expectancy', 'survival'], ['coffee', 'caffeine'], ['employee', 'worker', 'workforce'], ['productivity', 'job performance', 'work performance'],
+  ['remote work', 'telework', 'work from home', 'working from home', 'telecommuting', 'hybrid work', 'remote working'], ['medication', 'pharmacotherapy', 'drug therapy', 'hypnotics', 'pharmacological'],
+  ['cognitive behavioural therapy', 'cognitive behavioral therapy', 'cognitive behavioural treatment', 'cbt', 'cbt-i'], ['heart attack', 'myocardial infarction'], ['high blood pressure', 'hypertension'],
+  ['microplastics', 'microplastic', 'nanoplastics'], ['obesity', 'overweight', 'weight loss'], ['children', 'pediatric', 'paediatric', 'adolescents'], ['cancer', 'neoplasm', 'tumour', 'tumor'],
+  ['exercise', 'physical activity', 'physical training'], ['depression', 'depressive'], ['anxiety', 'anxious'], ['social media', 'social networking'], ['artificial intelligence', 'machine learning', 'deep learning', 'generative ai'],
+  ['climate change', 'global warming'], ['electric vehicles', 'electric cars', 'battery electric'], ['intermittent fasting', 'time-restricted eating', 'alternate-day fasting'], ['stroke', 'cerebrovascular'],
+  ['vaccine', 'vaccination', 'immunization', 'immunisation'], ['elderly', 'older adults', 'aged'], ['jobs', 'employment', 'unemployment'], ['stability', 'degradation', 'durability'], ['glp-1', 'glucagon-like peptide-1', 'semaglutide', 'liraglutide'],
+];
+const PHRASES = [...SAME.flat().filter((x) => x.includes(' ')), 'minimum wage', 'solar cell', 'solar cells', 'heart failure', 'preserved ejection fraction', 'receptor agonists', 'type 2 diabetes', 'type 1 diabetes', 'blood pressure', 'mental health', 'human health', 'gut microbiome', 'air pollution', 'carbon tax', 'supply chain', 'long covid', 'vitamin d', 'vitamin c', 'red meat', 'screen time', 'sleep deprivation', 'universal basic income', 'renewable energy', 'quantum computing', 'gene editing', 'heat pumps', 'interest rates', 'economic growth'].sort((a, b) => b.length - a.length);
+
+const groupOf = (term) => { const g = SAME.find((x) => x.some((y) => y === term || stem(y) === stem(term))); return g ? [term, ...g.filter((y) => y !== term)] : [term]; };
+
+export function readQuestion(question) {
+  const q = String(question).replace(/\s+/g, ' ').trim();
+  let t = ` ${q.toLowerCase()} `;
+  for (const re of BOILER) t = t.replace(re, ' ');
+  const found = [];
+  for (const ph of PHRASES) {
+    const re = new RegExp(`(?<![a-z0-9-])${ph.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}s?(?![a-z0-9-])`, 'g');
+    const at = t.search(re);
+    if (at >= 0) { found.push({ at, w: ph }); t = t.replace(re, (m) => ' '.repeat(m.length)); }
+  }
+  for (const m of t.matchAll(/[a-z0-9][a-z0-9.+-]*/g)) {
+    const w = m[0].replace(/[.+-]+$/, '');
+    if (!STOP.has(w) && (w.length > 1 || /\d/.test(w))) found.push({ at: m.index, w });
+  }
+  found.sort((a, b) => a.at - b.at);
+  const seen = new Set();
+  const all = found.map((x) => x.w).filter((w) => !seen.has(stem(w)) && seen.add(stem(w)));
+  const core = all.filter((w) => !WEAK.has(w));
+  const terms = (core.length ? core : all).slice(0, 6);
+  // two words of one group ("remote work" and "telework") are one concept
+  const concepts = [];
+  for (const w of terms) if (!concepts.some((c) => c.includes(w))) concepts.push(groupOf(w));
+  return { question: q, terms: concepts.map((c) => c[0]), concepts, recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
+}
