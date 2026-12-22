@@ -60,3 +60,19 @@ test('citation style and unusual characters do not cost a correct sentence', () 
   assert.equal(r.dropped.length, 0); assert.equal(r.kept, 3);
   assert.equal(checkDraft('It cut deaths by 40%. [1]', P).kept, 0);
 });
+
+import { parseArxiv } from '../src/sources/papers.js';
+import { coverage as cov2 } from '../src/retrieve.js';
+test('arXiv entries are read with their abstracts', () => {
+  const xml = '<feed><entry><id>http://arxiv.org/abs/2401.00001v1</id><published>2024-01-02T00:00:00Z</published><title>Calendar and cycle ageing of LFP cells</title><summary>We study ageing of lithium iron phosphate cells under storage and cycling over two years.</summary></entry></feed>';
+  const [p] = parseArxiv(xml);
+  assert.equal(p.title, 'Calendar and cycle ageing of LFP cells');
+  assert.equal(p.year, 2024);
+  assert.equal(p.kind, 'preprint');
+  assert.equal(p.url, 'http://arxiv.org/abs/2401.00001v1');
+});
+test('a phrase also matches when its words appear in another order', () => {
+  assert.equal(cov2([['cycle aging']], 'Aging of cells under cycling and storage'), 1);
+  assert.equal(cov2([['switching loss']], 'Loss mechanisms during switching transients'), 1);
+  assert.equal(cov2([['switching loss']], 'Conduction behaviour of SiC devices'), 0);
+});

@@ -1,7 +1,7 @@
 // Chooses which studies to read: on topic first, then stronger designs, then citations and recency.
 import { UpstreamError } from './http.js';
 import { stem, words } from './question.js';
-import { crossref, europePmc, openAlex, pubMed } from './sources/papers.js';
+import { arxiv, crossref, europePmc, openAlex, pubMed } from './sources/papers.js';
 
 const DESIGN = { 'systematic review or meta-analysis': 3, 'randomised trial': 2, review: 1.5, study: 1, preprint: 0.5 };
 export const MAX_SOURCES = 7;
@@ -13,7 +13,10 @@ const phrase = (t) => ` ${words(t).map(stem).join(' ')} `;
 export function coverage(concepts, text) {
   const hay = squash(text);
   const plain = ` ${words(text).map(stem).join(' ')} `;
-  return concepts.filter((c) => c.some((t) => hay.includes(phrase(t)) || plain.includes(phrase(t)))).length / concepts.length;
+  const bag = new Set(hay.trim().split(' '));
+  // a phrase also counts when all its words appear, in any order ("aging under cycling" for "cycle aging")
+  const loose = (t) => { const ws = words(t).map(stem).filter((w) => w.length > 1); return ws.length > 1 && ws.every((w) => bag.has(w) || (w.length >= 4 && [...bag].some((b) => b.length >= 4 && (b.startsWith(w.slice(0, 4)) && (b.startsWith(w) || w.startsWith(b) || w.slice(0, -1) === b.slice(0, w.length - 1)))))); };
+  return concepts.filter((c) => c.some((t) => hay.includes(phrase(t)) || plain.includes(phrase(t)) || loose(t))).length / concepts.length;
 }
 
 export function rank(papers, { concepts, recent }, now = new Date().getFullYear()) {
@@ -32,7 +35,11 @@ export function rank(papers, { concepts, recent }, now = new Date().getFullYear(
   // a title naming the topic marks a paper about it; looser matches are used only when those are few
   const strict = scored.filter((p) => p.inAll >= 0.8 && p.inTitle >= (concepts.length <= 2 ? 1 : 0.6));
   if (strict.length >= 3) return strict;
-  return scored.filter((p) => p.inAll >= (concepts.length <= 2 ? 1 : 0.66) && p.inTitle >= (concepts.length <= 2 ? 0.5 : 0.33));
+  const fair = scored.filter((p) => p.inAll >= (concepts.length <= 2 ? 1 : 0.66) && p.inTitle >= (concepts.length <= 2 ? 0.5 : 0.33));
+  if (fair.length >= 3 || concepts.length <= 2) return fair;
+  // many concepts (common in engineering questions): papers naming at least half of them, one in the title
+  const wide = scored.filter((p) => p.inAll >= 0.5 && p.inTitle > 0);
+  return wide.length > fair.length ? wide : fair;
 }
 
 const esc = (t) => (/^[a-z0-9]+$/i.test(t) ? t : `"${t}"`);
@@ -71,8 +78,17 @@ export async function retrieve(ask) {
   let best = rank(pool, ask);
   // few well-matched reviews usually means the subject is outside life science
   if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6).length < 4) {
-    const wide = await Promise.all([get('OpenAlex', () => openAlex(terms)), get('Crossref', () => crossref(terms))]);
-    best = rank(pool.concat(...wide), ask);
+    const wide = await Promise.all([get('OpenAlex', () => openAlex(terms)), get('Crossref', () => crossref(terms)), get('arXiv', () => arxiv(terms))]);
+    pool.push(...wide.flat());
+    best = rank(pool, ask);
+    // still thin: search again on the two most specific concepts only, and rank on those
+    if (best.length < 3 && concepts.length > 2) {
+      const two = terms.slice(0, 2);
+      const more = await Promise.all([get('OpenAlex', () => openAlex(two)), get('Crossref', () => crossref(two)), get('arXiv', () => arxiv(two))]);
+      pool.push(...more.flat());
+      const again = rank(pool, { ...ask, concepts: concepts.slice(0, 2) });
+      if (again.length > best.length) best = again;
+    }
   }
   if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
   return { papers: best.slice(0, MAX_SOURCES), read, failed };

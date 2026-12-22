@@ -78,3 +78,25 @@ export async function pubMed(queries, size = 14) {
     return ids.length ? parsePubMed(await getText('PubMed', `${EU}/efetch.fcgi?db=pubmed&retmode=xml&tool=concord-synthesis&id=${ids.join(',')}`, opts)) : [];
   });
 }
+
+/** arXiv preprints (physics, engineering, computing): every entry carries its abstract. */
+export function parseArxiv(xml) {
+  return xml.split('<entry>').slice(1).map((e) => {
+    const t = (name) => e.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`))?.[1] ?? '';
+    const id = clean(t('id'));
+    const doi = clean(t('arxiv:doi')).toLowerCase() || null;
+    return {
+      title: clean(t('title')), year: Number(t('published').slice(0, 4)) || null, cites: 0, abstract: clean(t('summary')),
+      kind: 'preprint', doi, via: 'arXiv', journal: clean(t('arxiv:journal_ref')) || null, url: doi ? `https://doi.org/${doi}` : id,
+    };
+  }).filter((p) => p.title && p.abstract);
+}
+
+export async function arxiv(terms) {
+  const q = (join) => terms.slice(0, 4).map((x) => `all:${/\s/.test(x) ? `%22${encodeURIComponent(x)}%22` : encodeURIComponent(x)}`).join(join);
+  return cached(`ax|${terms.join(' ')}`, 24 * 3600_000, async () => {
+    const get = async (query) => parseArxiv(await getText('arXiv', `https://export.arxiv.org/api/query?max_results=20&sortBy=relevance&search_query=${query}`, { timeoutMs: 7000, attempts: 1, gapMs: 3000 }));
+    const all = await get(q('+AND+'));
+    return all.length >= 5 ? all : all.concat(await get(q('+OR+')));
+  });
+}
