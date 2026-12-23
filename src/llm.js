@@ -21,7 +21,7 @@ export const llmModel = () => lastModel ?? env().model;
 
 // Groq's free tier limits requests per model per day (100 for some models), so one fallback is not
 // enough: these are tried in turn, each with its own daily budget.
-const GROQ_CHAIN = ['openai/gpt-oss-20b', 'llama-3.3-70b-versatile', 'llama-3.1-8b-instant'];
+const GROQ_CHAIN = ['openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
 const fallbackModels = (base, model) => {
   const f = process.env.LLM_FALLBACK_MODEL?.trim();
   const list = f ? (f === 'none' ? [] : f.split(',').map((x) => x.trim()).filter(Boolean)) : /groq\.com/.test(base) ? GROQ_CHAIN : [];
@@ -47,6 +47,7 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
       return await complete(m, messages, { timeoutMs: left(), maxTokens });
     } catch (err) {
       last = err;
+      if (m !== ready.at(-1)) console.error(`model ${m} failed, trying the next: ${err.message}`);
       if (err.missing) { limited.set(m, Date.now() + 6 * 3600_000); continue; }
       if (!err.retryAfterMs) throw err;
       // a short wait (a per-minute burst): one retry on the same model if time allows

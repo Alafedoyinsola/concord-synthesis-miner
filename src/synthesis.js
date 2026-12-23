@@ -120,7 +120,28 @@ export function quoted(papers, concepts) {
   return papers.slice(0, 6).map((p, i) => `${p.kind[0].toUpperCase()}${p.kind.slice(1)}, ${p.year ?? 'undated'}: "${keySentence(p, concepts)}" [${i + 1}]`).join(' ');
 }
 
+// Drafted answers by question, kept for 12 hours: a repeated question (validation rounds, retries)
+// costs no model request, and the model's daily request quota is small.
+const drafted = new Map();
+const askKey = (q) => String(q).toLowerCase().replace(/\s+/g, ' ').trim();
+
 export async function synthesise(input) {
+  const question = String(input.question ?? input.query ?? '').trim();
+  const key = askKey(question);
+  const hit = drafted.get(key);
+  if (hit && Date.now() - hit.at < 12 * 3600_000) {
+    console.log(JSON.stringify({ rs: clip(question, 220), sources: hit.value.source_count, by: 'cached' }));
+    return hit.value;
+  }
+  const out = await build(input);
+  if (out.method === 'model') {
+    drafted.set(key, { at: Date.now(), value: out });
+    while (drafted.size > 300) drafted.delete(drafted.keys().next().value);
+  }
+  return out;
+}
+
+async function build(input) {
   const question = String(input.question ?? input.query ?? '').trim();
   if (!question) throw new InputError('question is required');
   if (question.length > 1000) throw new InputError('question is longer than 1000 characters');
@@ -145,7 +166,8 @@ export async function synthesise(input) {
     try {
       const text = await draft(ask, papers);
       let c = checkDraft(text, papers);
-      if (c.dropped.length && Date.now() - t0 < 18000) {
+      // the correction costs a second model request (a daily quota), so only when the first draft cannot stand
+      if (c.dropped.length && !(c.kept >= 3 && cited(c.text).size >= 2) && Date.now() - t0 < 18000) {
         // one chance to correct what the check rejected; the corrected text is checked just the same
         try {
           const again = checkDraft(await draft(ask, papers, { text, dropped: c.dropped }), papers);
