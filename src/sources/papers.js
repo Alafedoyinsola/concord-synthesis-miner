@@ -28,9 +28,13 @@ export async function europePmc(query, size = 15) {
 
 const unInvert = (ix) => { const out = []; for (const [w, ps] of Object.entries(ix ?? {})) for (const p of ps) out[p] = w; return out.filter(Boolean).join(' '); };
 
+// OpenAlex gives keyless callers only a small budget shared by everyone on the same IP address;
+// a free key (env OPENALEX_API_KEY) gets this service its own.
+const OPENALEX_KEY = process.env.OPENALEX_API_KEY?.trim() || null;
+
 export async function openAlex(terms) {
   return cached(`oa|${terms.join(' ')}`, 24 * 3600_000, async () => {
-    const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=20&filter=has_abstract:true,is_retracted:false&select=id,doi,title,publication_year,type,cited_by_count,abstract_inverted_index&search=${encodeURIComponent(terms.join(' '))}`, { timeoutMs: 6000, attempts: 1 });
+    const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=20&filter=has_abstract:true,is_retracted:false&select=id,doi,title,publication_year,type,cited_by_count,abstract_inverted_index&search=${encodeURIComponent(terms.join(' '))}${OPENALEX_KEY ? `&api_key=${encodeURIComponent(OPENALEX_KEY)}` : ''}`, { timeoutMs: 6000, attempts: 1 });
     return (r.results ?? []).filter((a) => a.title).map((a) => ({
       title: clean(a.title), year: a.publication_year ?? null, cites: a.cited_by_count ?? 0, abstract: clean(unInvert(a.abstract_inverted_index)),
       kind: kindOf([a.type ?? ''], a.title), doi: a.doi?.replace('https://doi.org/', '').toLowerCase() ?? null, via: 'OpenAlex', journal: null, url: a.doi ?? a.id,

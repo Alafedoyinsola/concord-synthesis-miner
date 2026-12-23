@@ -68,6 +68,23 @@ async function draft(ask, papers, first = null) {
 }
 
 /** Ask the model which concepts to search and what titles call them; the word-list reading is the fallback. */
+/**
+ * The concept groups in the model's reply. A reply that is not valid JSON as a whole (a stray
+ * quote or a missing comma) still yields every inner ["term", ...] list that parses on its own.
+ */
+export function planConcepts(out) {
+  try {
+    const c = JSON.parse(out.match(/\{[\s\S]*\}/)[0]).concepts;
+    if (Array.isArray(c)) return c.filter(Array.isArray);
+  } catch { /* fall through to the lists one by one */ }
+  const groups = [];
+  for (const m of String(out).matchAll(/\[\s*"[^\[\]]*\]/g)) {
+    try { const g = JSON.parse(m[0]); if (Array.isArray(g) && g.every((x) => typeof x === 'string')) groups.push(g); } catch { /* skip this list */ }
+  }
+  if (!groups.length) throw new Error('search plan reply held no concept list');
+  return groups;
+}
+
 async function plan(ask) {
   if (!llmEnabled()) return ask;
   try {
@@ -75,7 +92,7 @@ async function plan(ask) {
       { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about, most specific first. An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Leave out words about the task itself, such as studies, evidence, summarise, effect.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700 });
-    const c = JSON.parse(out.match(/\{[\s\S]*\}/)[0]).concepts.slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length);
+    const c = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length);
     if (c.length) return { ...ask, concepts: c, terms: c.map((g) => g[0]) };
   } catch (err) { console.error('search plan failed:', err.message); }
   return ask;

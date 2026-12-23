@@ -1,6 +1,9 @@
 // Turns a request ("Summarize what the latest studies say about X across multiple sources") into the
 // words worth searching for, and notes whether it asks for recent work.
 const BOILER = [
+  /\b(?:the\s+)?(?:main\s+|key\s+)?(?:arguments?|case|points?)\s+(?:for\s+and\s+against|for\s+or\s+against|for|against)\b/gi,
+  /\b(?:pros\s+and\s+cons|advantages\s+and\s+disadvantages|benefits\s+and\s+drawbacks|strengths\s+and\s+weaknesses|costs\s+and\s+benefits)\b(?:\s+of)?/gi,
+  /\b(?:considering|taking into account|with regard to|in terms of|in the next \d+ years|over the next \d+ years|implementing|adopting)\b/gi,
   /\b(?:please|kindly|can you|could you|i need|i want|give me|provide|write|prepare|produce)\b/gi,
   /\b(?:summari[sz]e|synthesi[sz]e|review|compare|combine|integrate|gather|collect|consolidate|describe|explain|discuss|assess|evaluate|outline|analy[sz]e)\b(?:\s+and\s+\b(?:summari[sz]e|synthesi[sz]e|review|compare)\b)?/gi,
   /\b(?:the\s+)?(?:latest|recent|current|newest|available|existing|published|peer[- ]reviewed|scientific|academic|empirical|key|main|major)\b/gi,
@@ -10,9 +13,9 @@ const BOILER = [
   /\b(?:say|says|said|show|shows|suggest|suggests|tell us|know|known|report|indicate|conclude)s?\b/gi,
   /\b(?:into|as)\s+(?:a|one)\s+(?:combined|single|short|brief|coherent)\s+(?:answer|paragraph)?\b/gi,
 ];
-const STOP = new Set('a an the of on in to for with by at as is are was were be been do does did has have had what which who how why when where whether that this these those it its their there and or but not vs versus between among about regarding concerning over under into than then from up down out more most less very can could will would should may might must also any all some each other such one two three we us our you your i me my people'.split(' '));
+const STOP = new Set('based a an the of on in to for with by at as is are was were be been do does did has have had what which who how why when where whether that this these those it its their there and or but not vs versus between among about regarding concerning over under into than then from up down out more most less very can could will would should may might must also any all some each other such one two three we us our you your i me my people'.split(' '));
 // words that carry little topic on their own: searched only when nothing better is left
-const WEAK = new Set('effect effects impact impacts influence role relationship association associations link outcome outcomes benefit benefits risk risks use using used improve improves reduce reduces increase increases affect affects cause causes works better best effective effectiveness efficacy safety including across agree disagree where harm harms harmful hike hikes raise raising change changes'.split(' '));
+const WEAK = new Set('effect effects impact impacts influence role relationship association associations link outcome outcomes benefit benefits risk risks use using used improve improves reduce reduces increase increases affect affects cause causes works better best effective effectiveness efficacy safety including across agree disagree where harm harms harmful hike hikes raise raising change changes primary main source sources viability feasibility arguments argument against pros cons implementation adoption factors aspects issues'.split(' '));
 
 export const words = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’]s\b/g, '').split(/[^a-z0-9.+-]+/).map((w) => w.replace(/^[.+-]+|[.-]+$/g, '')).filter(Boolean);
 export const stem = (w) => (w.length > 4 ? w.replace(/(?:ies|y)$/, 'i').replace(/(?:ing|ed|es|s)$/, '') : w.replace(/s$/, ''));
@@ -25,7 +28,7 @@ const SAME = [
   ['cognitive behavioural therapy', 'cognitive behavioral therapy', 'cognitive behavioural treatment', 'cbt', 'cbt-i'], ['heart attack', 'myocardial infarction'], ['high blood pressure', 'hypertension'],
   ['microplastics', 'microplastic', 'nanoplastics'], ['obesity', 'overweight', 'weight loss'], ['children', 'pediatric', 'paediatric', 'adolescents'], ['cancer', 'neoplasm', 'tumour', 'tumor'],
   ['exercise', 'physical activity', 'physical training'], ['depression', 'depressive'], ['anxiety', 'anxious'], ['social media', 'social networking'], ['artificial intelligence', 'machine learning', 'deep learning', 'generative ai'],
-  ['climate change', 'global warming'], ['electric vehicles', 'electric cars', 'battery electric'], ['intermittent fasting', 'time-restricted eating', 'alternate-day fasting'], ['stroke', 'cerebrovascular'],
+  ['climate change', 'global warming'], ['nuclear energy', 'nuclear power'], ['four-day work week', 'four-day week', 'compressed work week', 'reduced working hours'], ['electric vehicles', 'electric cars', 'battery electric'], ['intermittent fasting', 'time-restricted eating', 'alternate-day fasting'], ['stroke', 'cerebrovascular'],
   ['vaccine', 'vaccination', 'immunization', 'immunisation'], ['elderly', 'older adults', 'aged'], ['jobs', 'employment', 'unemployment'], ['stability', 'degradation', 'durability'], ['glp-1', 'glucagon-like peptide-1', 'semaglutide', 'liraglutide'],
 ];
 const PHRASES = [...SAME.flat().filter((x) => x.includes(' ')), 'minimum wage', 'solar cell', 'solar cells', 'heart failure', 'preserved ejection fraction', 'receptor agonists', 'type 2 diabetes', 'type 1 diabetes', 'blood pressure', 'mental health', 'human health', 'gut microbiome', 'air pollution', 'carbon tax', 'supply chain', 'long covid', 'vitamin d', 'vitamin c', 'red meat', 'screen time', 'sleep deprivation', 'universal basic income', 'renewable energy', 'quantum computing', 'gene editing', 'heat pumps', 'interest rates', 'economic growth'].sort((a, b) => b.length - a.length);

@@ -76,3 +76,12 @@ test('a phrase also matches when its words appear in another order', () => {
   assert.equal(cov2([['switching loss']], 'Loss mechanisms during switching transients'), 1);
   assert.equal(cov2([['switching loss']], 'Conduction behaviour of SiC devices'), 0);
 });
+
+test('debate wording is not searched for, and a broken search plan still yields its terms', async () => {
+  const { readQuestion } = await import('../src/question.js');
+  const { planConcepts } = await import('../src/synthesis.js');
+  const t = readQuestion('What are the main arguments for and against the use of nuclear energy as a primary power source, considering safety?').terms;
+  assert.ok(t.includes('nuclear energy'));
+  assert.ok(!t.includes('arguments') && !t.includes('against') && !t.includes('primary'));
+  assert.deepEqual(planConcepts('{"concepts":[["heat pumps","heat pump"],["cost" "price"],["emissions"]]}'), [['heat pumps', 'heat pump'], ['emissions']]);
+});
