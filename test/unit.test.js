@@ -93,3 +93,27 @@ test('a drafted synthesis without a certainty statement gets one', async () => {
   assert.match(withCertainty('A [1].', [{ kind: 'study' }, { kind: 'study' }]), /2 primary studies and no systematic review/);
   assert.equal(withCertainty('Certainty is low [1].', used), 'Certainty is low [1].');
 });
+
+test('a rate-limited model hands over to the fallback model, and stays skipped while limited', async () => {
+  process.env.LLM_API_KEY = 'test-only';
+  process.env.LLM_MODEL = 'main-model';
+  process.env.LLM_BASE_URL = 'https://api.groq.com/openai/v1';
+  const asked = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const { model } = JSON.parse(opts.body);
+    asked.push(model);
+    if (model === 'main-model') return new Response('{}', { status: 429, headers: { 'retry-after': '30' } });
+    return new Response(JSON.stringify({ choices: [{ message: { content: `from ${model}` } }] }), { status: 200 });
+  };
+  try {
+    const { chat, llmModel } = await import('../src/llm.js');
+    assert.equal(await chat([{ role: 'user', content: 'x' }]), 'from openai/gpt-oss-20b');
+    assert.equal(llmModel(), 'openai/gpt-oss-20b');
+    assert.equal(await chat([{ role: 'user', content: 'y' }]), 'from openai/gpt-oss-20b');
+    assert.deepEqual(asked, ['main-model', 'openai/gpt-oss-20b', 'openai/gpt-oss-20b']);
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.LLM_API_KEY; delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL;
+  }
+});
