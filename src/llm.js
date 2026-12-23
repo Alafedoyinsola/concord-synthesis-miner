@@ -38,7 +38,13 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
   try {
     return await complete(model, messages, { timeoutMs, maxTokens });
   } catch (err) {
-    if (!fb || fb === model || !err.retryAfterMs) throw err;
+    if (!err.retryAfterMs) throw err;
+    // a short wait (a per-minute burst): one retry on the same model if time allows
+    if (err.retryAfterMs <= 6000 && timeoutMs - (Date.now() - t0) > err.retryAfterMs + 5000) {
+      await new Promise((r) => setTimeout(r, err.retryAfterMs));
+      try { return await complete(model, messages, { timeoutMs: timeoutMs - (Date.now() - t0), maxTokens }); } catch (again) { if (!again.retryAfterMs) throw again; }
+    }
+    if (!fb || fb === model) throw err;
     limited.set(model, Date.now() + err.retryAfterMs);
     const left = timeoutMs - (Date.now() - t0);
     if (left < 3000) throw err;
@@ -58,7 +64,9 @@ async function complete(model, messages, { timeoutMs, maxTokens }) {
       signal: ctrl.signal,
     });
     if (!res.ok) {
-      const err = new Error(`LLM: HTTP ${res.status}${model !== env().model ? ` (${model})` : ''}`);
+      // the provider's own reason (which limit, per minute or per day) helps tell a burst from a used-up quota
+      const why = (await res.text().catch(() => '')).replace(/\s+/g, ' ').replace(/(?:sk|gsk)_[A-Za-z0-9]+/g, '[redacted]').slice(0, 220);
+      const err = new Error(`LLM: HTTP ${res.status}${model !== env().model ? ` (${model})` : ''}${why ? `: ${why}` : ''}`);
       // rate-limited: how long to leave this model alone (Retry-After, else a minute)
       if (res.status === 429) err.retryAfterMs = Math.min(15 * 60_000, (Number(res.headers.get('retry-after')) || 60) * 1000);
       throw err;
