@@ -117,3 +117,30 @@ test('a rate-limited model hands over to the fallback model, and stays skipped w
     delete process.env.LLM_API_KEY; delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL;
   }
 });
+
+test('models out of daily requests are passed over for the next in the chain', async () => {
+  process.env.LLM_API_KEY = 'test-only';
+  process.env.LLM_MODEL = 'daily-main';
+  process.env.LLM_BASE_URL = 'https://api.groq.com/openai/v1';
+  const asked = [];
+  const real = globalThis.fetch;
+  const dailyOut = '{"error":{"message":"Rate limit reached on requests per day (RPD): Limit 100, Used 100"}}';
+  globalThis.fetch = async (url, opts) => {
+    const { model } = JSON.parse(opts.body);
+    asked.push(model);
+    if (model === 'daily-main' || model === 'openai/gpt-oss-20b') return new Response(dailyOut, { status: 429, headers: { 'retry-after': '2' } });
+    return new Response(JSON.stringify({ choices: [{ message: { content: `from ${model}` } }] }), { status: 200 });
+  };
+  try {
+    const { chat } = await import('../src/llm.js');
+    assert.equal(await chat([{ role: 'user', content: 'x' }]), 'from llama-3.3-70b-versatile');
+    // no same-model retry on a daily limit, and both are skipped next time
+    assert.deepEqual(asked, ['daily-main', 'openai/gpt-oss-20b', 'llama-3.3-70b-versatile']);
+    await chat([{ role: 'user', content: 'y' }]);
+    assert.equal(asked.at(-1), 'llama-3.3-70b-versatile');
+    assert.equal(asked.length, 4);
+  } finally {
+    globalThis.fetch = real;
+    delete process.env.LLM_API_KEY; delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL;
+  }
+});
