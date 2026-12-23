@@ -144,3 +144,29 @@ test('models out of daily requests are passed over for the next in the chain', a
     delete process.env.LLM_API_KEY; delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL;
   }
 });
+
+test('a question on what drives a topic skips papers on what the topic drives', async () => {
+  const { asExposure, rank } = await import('../src/retrieve.js');
+  const { readQuestion, CAUSE_Q } = await import('../src/question.js');
+  const t = ['climate change', 'global warming'];
+  assert.ok(asExposure('Climate change- and environment-related factors and diabetes: an umbrella review', t));
+  assert.ok(asExposure("Motivating factors of farmers' adaptation behaviors to climate change in China", t));
+  assert.ok(asExposure('Upland Methane Sinks Under Climate Change: Global Patterns', t));
+  assert.ok(!asExposure('Climate change: causes, consequences, solutions', t));
+  assert.ok(!asExposure('Human influence on climate change', t));
+  assert.ok(CAUSE_Q.test('What are the key factors influencing climate change according to recent studies?'));
+  assert.ok(!CAUSE_Q.test('Does exercise reduce depression in adults?'));
+  const q = readQuestion('What are the key factors influencing climate change according to recent studies?');
+  assert.deepEqual(q.terms, ['climate change']);
+  assert.equal(q.causeOf, true);
+  const ab = 'x'.repeat(250);
+  const P = [
+    { url: 'a', title: 'Climate change and diabetes risk: a meta-analysis', abstract: ab, kind: 'systematic review or meta-analysis', cites: 9, year: 2025 },
+    { url: 'b', title: 'Drivers of climate change: a review', abstract: ab, kind: 'review', cites: 1, year: 2024 },
+    { url: 'c', title: 'Attribution of climate change to anthropogenic emissions', abstract: ab, kind: 'study', cites: 1, year: 2023 },
+    { url: 'd', title: 'Sources of climate change forcing', abstract: ab, kind: 'study', cites: 1, year: 2023 },
+  ];
+  const ask = { concepts: [t], causeOf: true };
+  assert.deepEqual(rank(P, ask).map((p) => p.url).sort(), ['b', 'c', 'd']);
+  assert.ok(rank(P, { concepts: [t] }).some((p) => p.url === 'a'));
+});

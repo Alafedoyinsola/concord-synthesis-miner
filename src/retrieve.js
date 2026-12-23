@@ -19,19 +19,40 @@ export function coverage(concepts, text) {
   return concepts.filter((c) => c.some((t) => hay.includes(phrase(t)) || plain.includes(phrase(t)) || loose(t))).length / concepts.length;
 }
 
-export function rank(papers, { concepts, recent }, now = new Date().getFullYear()) {
+const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s-]+');
+/**
+ * A title that treats the topic as the cause of something else: "impacts of climate change",
+ * "adaptation to climate change", "climate change-related factors and diabetes". Such a paper is
+ * about the topic's effects, so it does not answer a question about what drives the topic.
+ */
+export function asExposure(title, topic) {
+  return topic.some((t) => {
+    const T = reEsc(t);
+    return new RegExp(`\\b(?:impacts?|effects?|influences?|consequences?|implications?|burden|context|risks?) of (?:the )?(?:\\w+ )?${T}\\b|\\b(?:under|amid|amidst|adaptation|adapting|adapt|response|responses|resilience|vulnerability|exposure)(?: [\\w-]+){0,4} (?:to |of )?(?:a )?(?:changing )?${T}\\b|\\b${T}(?:-|\\s+)(?:related|associated|induced|driven|sensitive|impacts?|hazards?|effects?|adaptation|exposures?)\\b|\\b${T}(?: [\\w-]+){0,2} (?:impacts?|effects?|hazards?)\\b|\\bhow (?:the )?${T} (?:\\w+s)\\b|\\b${T},? and (?:[\\w-]+ ){0,3}(?:health|diseases?|infections?|wellbeing|well-being|mortality|outcomes?|disorders?|illness)\\b|\\b${T} (?:anxiety|distress|worry|perceptions?|awareness|attitudes?|beliefs?|literacy|scenarios?|conditions)\\b|\\b${T},? and (?:[\\w-]+ ){0,3}(?:diabetes|cancers?|asthma|allerg\\w*|obesity|pregnancy|children|nutrition|food security|migration|conflict)\\b|\\b${T}-\\s`, 'i').test(title);
+  });
+}
+
+// a title about causes: preferred when the question asks what drives something
+const CAUSE_TITLE = /\b(?:drivers?|driving|causes?|causal|determinants?|attribut\w*|contribut\w*|sources?|anthropogenic|emissions?|forcing|mechanisms?|factors?)\b/i;
+
+export function rank(papers, { concepts, recent, causeOf }, now = new Date().getFullYear()) {
   const seen = new Set();
   const scored = papers
     .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
     .filter((p) => { const k = words(p.title).join(' '); const dup = seen.has(k) || (p.doi && seen.has(p.doi)); seen.add(k); if (p.doi) seen.add(p.doi); return !dup; })
+    // "what drives X": a paper on what X drives answers another question
+    .filter((p) => !causeOf || !asExposure(p.title, concepts.flat()))
     .map((p) => {
       const inTitle = coverage(concepts, p.title);
       const inAll = coverage(concepts, `${p.title} ${p.abstract}`);
       const age = p.year ? Math.max(0, now - p.year) : 15;
-      const score = inTitle * 7 + inAll * 5 + (DESIGN[p.kind] ?? 1) * 0.9 + Math.min(2.4, Math.log10(1 + p.cites) * 0.8) - Math.min(recent ? 4 : 2, age * (recent ? 0.35 : 0.12));
+      const score = inTitle * 7 + inAll * 5 + (DESIGN[p.kind] ?? 1) * 0.9 + Math.min(2.4, Math.log10(1 + p.cites) * 0.8) - Math.min(recent ? 4 : 2, age * (recent ? 0.35 : 0.12))
+        + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0);
       return { ...p, inTitle, inAll, score };
     })
-    .sort((a, b) => b.score - a.score);
+    .sort((a, b) => b.score - a.score)
+    // "what drives X": titles naming causes, when there are enough of them
+    .filter((p, _, all) => !causeOf || all.filter((x) => CAUSE_TITLE.test(x.title)).length < 3 || CAUSE_TITLE.test(p.title));
   // a title naming the topic marks a paper about it; looser matches are used only when those are few
   const strict = scored.filter((p) => p.inAll >= 0.8 && p.inTitle >= (concepts.length <= 2 ? 1 : 0.6));
   if (strict.length >= 3) return strict;
