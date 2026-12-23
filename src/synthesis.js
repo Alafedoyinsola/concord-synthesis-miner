@@ -67,7 +67,6 @@ async function draft(ask, papers, first = null) {
   ], { timeoutMs: first ? 12000 : 20000, maxTokens: 1600 });
 }
 
-/** Ask the model which concepts to search and what titles call them; the word-list reading is the fallback. */
 /**
  * The concept groups in the model's reply. A reply that is not valid JSON as a whole (a stray
  * quote or a missing comma) still yields every inner ["term", ...] list that parses on its own.
@@ -85,11 +84,12 @@ export function planConcepts(out) {
   return groups;
 }
 
+/** Ask the model which concepts to search and what titles call them; the word-list reading is the fallback. */
 async function plan(ask) {
   if (!llmEnabled()) return ask;
   try {
     const out = await chat([
-      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about, most specific first. An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Leave out words about the task itself, such as studies, evidence, summarise, effect.' },
+      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about, most specific first. An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700 });
     const c = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length);
