@@ -85,3 +85,11 @@ test('debate wording is not searched for, and a broken search plan still yields 
   assert.ok(!t.includes('arguments') && !t.includes('against') && !t.includes('primary'));
   assert.deepEqual(planConcepts('{"concepts":[["heat pumps","heat pump"],["cost" "price"],["emissions"]]}'), [['heat pumps', 'heat pump'], ['emissions']]);
 });
+
+test('a drafted synthesis without a certainty statement gets one', async () => {
+  const { withCertainty } = await import('../src/synthesis.js');
+  const used = [{ kind: 'systematic review or meta-analysis' }, { kind: 'study' }, { kind: 'study' }];
+  assert.match(withCertainty('A [1].', used), /How certain: moderate at best, since this rests on 1 review among 3 sources/);
+  assert.match(withCertainty('A [1].', [{ kind: 'study' }, { kind: 'study' }]), /2 primary studies and no systematic review/);
+  assert.equal(withCertainty('Certainty is low [1].', used), 'Certainty is low [1].');
+});
