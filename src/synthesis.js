@@ -5,6 +5,7 @@
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
 import { readQuestion, withoutAspects } from './question.js';
+import { answerRecords, recordIds } from './registry.js';
 import { coverage, retrieve } from './retrieve.js';
 
 const pieces = (s) => String(s).split(/(?<=[.!?](?:\[\d+\])*["”)]?)\s+(?=[A-Z0-9"“(])/).map((x) => x.trim()).filter(Boolean);
@@ -164,6 +165,12 @@ async function build(input) {
   // names only: shows whether a caller sends the topic in some other field
   const others = Object.keys(input).filter((k) => !['question', 'query'].includes(k)).slice(0, 8).map((k) => clip(k, 40));
   if (others.length) console.log(JSON.stringify({ otherFields: others }));
+  const ids = recordIds(question);
+  if (ids.length) {
+    const r = await answerRecords(question, ids);
+    console.log(JSON.stringify({ rs: clip(question, 220), sources: r.source_count, by: 'records', ms: Date.now() - t0 }));
+    return r;
+  }
   const read0 = readQuestion(question);
   if (read0.noTopic) {
     console.log(JSON.stringify({ rs: clip(question, 220), by: 'no-topic' }));
