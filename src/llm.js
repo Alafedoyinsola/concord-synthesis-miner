@@ -74,6 +74,7 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
     } catch (err) {
       last = err;
       if (p !== ready.at(-1)) console.error(`model ${m} failed, trying the next: ${err.message}`);
+      if (err.cut) { if (p === ready.at(-1)) throw err; continue; } // the reply ran out of room: the model itself is fine
       if (err.missing) { limited.set(m, Date.now() + 6 * 3600_000); continue; }
       if (!err.retryAfterMs) {
         // the second provider refusing or failing must not stop the models after it; nor the main one's failure the second
@@ -95,6 +96,10 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
 // reasoning models: little hidden reasoning, so the answer comes quickly and is not cut short
 const effort = (model) => (/gpt-oss|gemini/.test(model) ? { reasoning_effort: 'low' } : {});
 
+// Gemini's hidden reasoning counts too and can use up a short allowance before the answer is written.
+// Groq holds the allowance against its per-minute limit, so there it stays as asked.
+const room = (model, n) => (/gemini/.test(model) ? Math.max(n, 8000) : n);
+
 async function complete({ model, key, base }, messages, { timeoutMs, maxTokens }) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -102,7 +107,7 @@ async function complete({ model, key, base }, messages, { timeoutMs, maxTokens }
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, temperature: 0, max_tokens: maxTokens, ...effort(model) }),
+      body: JSON.stringify({ model, messages, temperature: 0, max_tokens: room(model, maxTokens), ...effort(model) }),
       signal: ctrl.signal,
     });
     if (!res.ok) {
@@ -121,6 +126,7 @@ async function complete({ model, key, base }, messages, { timeoutMs, maxTokens }
     const j = await res.json();
     const text = j.choices?.[0]?.message?.content;
     if (typeof text !== 'string' || !text.trim()) throw new Error('LLM: empty reply');
+    if (j.choices[0].finish_reason === 'length') throw Object.assign(new Error(`LLM: reply cut off (${model})`), { cut: true });
     lastModel = model;
     return text;
   } catch (err) {
