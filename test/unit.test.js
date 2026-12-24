@@ -386,3 +386,15 @@ test('test conditions are not search terms', () => {
   assert.deepEqual(readQuestion('How does cooling at 25 degC and 1200 V alter inverter reliability?').terms.filter((t) => /\d|deg/.test(t)), []);
   assert.ok(readQuestion('What followed the 2008 financial crisis in housing?').terms.includes('2008'));
 });
+
+test('each part of a question gets a source when one is to be had', async () => {
+  const { everyPart } = await import('../src/retrieve.js');
+  const mk = (title, i) => ({ title, abstract: `${title}. ${'Measured in the laboratory under controlled conditions. '.repeat(6)}`, year: 2020, cites: 5, kind: 'study', doi: `10.1/${i}`, url: `u${i}` });
+  const heat = Array.from({ length: 7 }, (_, i) => mk(`Heat pump noise in houses, part ${'abcdefg'[i]}`, i));
+  const cost = mk('Running cost of a heat pump', 9);
+  const ask = { concepts: [['heat pump'], ['noise'], ['running cost']], question: 'noise and running cost of heat pumps' };
+  const out = everyPart(heat, [...heat, cost], ask);
+  assert.ok(out.slice(0, 7).some((p) => p.url === 'u9'));
+  assert.equal(out.length, 8);
+  assert.equal(everyPart(heat, [...heat, cost], { ...ask, concepts: ask.concepts.slice(0, 2) }), heat);
+});

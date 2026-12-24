@@ -171,6 +171,30 @@ export function varied(papers, { concepts, question = '' }) {
   return [...good, ...later, ...first.filter((p) => !good.includes(p))];
 }
 
+/**
+ * A question with several parts ("conduction and switching losses of X") is not answered by papers on
+ * one of them: each concept no title among those to be read names gets its best paper on X that does.
+ */
+export function everyPart(papers, pool, ask, size = MAX_SOURCES) {
+  const [main, ...parts] = ask.concepts;
+  if (parts.length < 2) return papers;
+  const read = papers.slice(0, size);
+  const names = (g, p) => coverage([g], p.title) === 1;
+  const about = rank(pool, { ...ask, concepts: [main] }).filter((p) => names(main, p));
+  const extra = [];
+  for (const g of parts) {
+    const have = [...read.slice(0, size - 2), ...extra].filter((p) => names(main, p) && names(g, p)).length;
+    if (have) continue;
+    const best = about.filter((p) => !extra.includes(p) && names(g, p))
+      .map((p) => ({ p, v: p.score + coverage(parts, `${p.title} ${p.abstract}`) * 5 })).sort((a, b) => b.v - a.v)[0]?.p;
+    if (best) extra.push(best);
+  }
+  if (!extra.length) return papers;
+  const same = (a, b) => a.url === b.url || a.title === b.title;
+  const kept = papers.filter((p) => !extra.some((x) => same(x, p)));
+  return [...kept.slice(0, size - extra.length), ...extra, ...kept.slice(size - extra.length)];
+}
+
 /** Fills in venues and citation counts when the question asks for them; without a reply they stay unstated. */
 async function withDetails(papers, wanted) {
   if (!wanted) return papers;
@@ -211,7 +235,9 @@ export async function retrieve(ask) {
   if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
       // the main concept alone: all terms at once can miss the central paper on it
-      ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : [])]);
+      ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : []),
+      // and with each other part of the question on its own
+      ...(concepts.length >= 3 ? concepts.slice(1, 4).map((g) => get('OpenAlex', () => openAlex([concepts[0][0], g[0]], from))) : [])]);
     pool.push(...wide.flat());
     best = rank(pool, ask);
     // still thin: search again on the two most specific concepts only, and rank on those
@@ -242,5 +268,6 @@ export async function retrieve(ask) {
     if (fresh.length >= 5) best = [...fresh, ...best.filter((p) => !fresh.includes(p))];
   }
   best = varied(best, ask);
+  if (!ask.aspects?.length && best.length) best = everyPart(best, pool, ask);
   return { papers: await withDetails(best.slice(0, MAX_SOURCES), ask.details), read, failed };
 }
