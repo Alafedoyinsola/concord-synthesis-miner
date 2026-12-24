@@ -32,6 +32,17 @@ export function asExposure(title, topic) {
   });
 }
 
+// asks what something does to something else, not how to measure it
+const EFFECT_Q = /\b(?:affects?|effects?|impacts?|influences?|depends? on|dependence)\b/i;
+const METHOD_Q = /\b(?:measur\w*|estimat\w*|monitor\w*|sens(?:e|or|ing)\w*|predict\w*|methods?)\b/i;
+/** A title on how to find out a quantity the question names ("junction temperature estimation"), not on its effect. */
+export function asMeasured(title, concepts) {
+  if (/\b(?:effects?|influences?|impacts?|dependen(?:t|ce|cy)|characteri[sz]ation|comparison)\b/i.test(title)) return false;
+  const ts = concepts.flat().map((t) => `${reEsc(t)}s?`).join('|');
+  const M = '(?:measur\\w*|estimat\\w*|monitor\\w*|extract\\w*|reconstruct\\w*|sensing|sensors?|detection)';
+  return new RegExp(`\\b${M}(?: [\\w-]+){0,3} (?:${ts})(?![\\w-])|\\b(?:${ts})(?: [\\w-]+){0,2} ${M}\\b`, 'i').test(title);
+}
+
 // a title about causes: preferred when the question asks what drives something
 const CAUSE_TITLE = /\b(?:drivers?|driving|causes?|causal|determinants?|attribut\w*|contribut\w*|sources?|anthropogenic|emissions?|forcing|mechanisms?|factors?)\b/i;
 
@@ -48,6 +59,7 @@ export const oneplace = (title, question = '') => { const m = title.match(PLACE)
 
 export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed, question }, now = new Date().getFullYear()) {
   const seen = new Set();
+  const effectAsked = question && EFFECT_Q.test(question) && !METHOD_Q.test(question);
   // one paper found twice: PubMed gives no citation count, so the copy kept takes the other's
   const cites = new Map();
   for (const p of papers) if (p.doi) cites.set(p.doi, Math.max(cites.get(p.doi) ?? 0, p.cites));
@@ -63,7 +75,7 @@ export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed
       const inAll = coverage(concepts, `${p.title} ${p.abstract}`);
       const age = p.year ? Math.max(0, now - p.year) : 15;
       const score = inTitle * 7 + inAll * 5 + (DESIGN[p.kind] ?? 1) * 0.9 + Math.min(2.4, Math.log10(1 + p.cites) * 0.8) - Math.min(recent ? 4 : 2, age * (recent ? 0.35 : 0.12))
-        + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0) - (question && oneplace(p.title, question) ? 3 : 0);
+        + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0) - (question && oneplace(p.title, question) ? 3 : 0) - (effectAsked && asMeasured(p.title, concepts) ? 5 : 0);
       return { ...p, inTitle, inAll, score };
     })
     .sort((a, b) => b.score - a.score)

@@ -366,3 +366,23 @@ test('a phrase loses broad one-word synonyms, a single word keeps its own', asyn
   assert.deepEqual(withoutBroad(['productivity', 'performance']), ['productivity', 'performance']);
   assert.deepEqual(withoutBroad(['sleep deprivation', 'insomnia']), ['sleep deprivation', 'insomnia']);
 });
+
+test('a paper on measuring a quantity is not one on its effect', async () => {
+  const { asMeasured } = await import('../src/retrieve.js');
+  const c = [['battery cell'], ['cell temperature', 'temperature']];
+  assert.equal(asMeasured('Online estimation of cell temperature in packs', c), true);
+  assert.equal(asMeasured('Cell temperature monitoring with fibre sensors', c), true);
+  assert.equal(asMeasured('Effect of temperature on battery cell ageing', c), false);
+  assert.equal(asMeasured('Temperature-dependent ageing for cell temperature estimation', c), false);
+});
+
+test("a draft's own inference is cut and its citation kept", async () => {
+  const { withoutInference } = await import('../src/synthesis.js');
+  assert.equal(withoutInference('Ageing sped up at 45 °C, implying shorter life in hot climates [2]. Cost fell [1].'), 'Ageing sped up at 45 °C [2]. Cost fell [1].');
+  assert.equal(withoutInference('Losses rose with load [1].'), 'Losses rose with load [1].');
+});
+
+test('test conditions are not search terms', () => {
+  assert.deepEqual(readQuestion('How does cooling at 25 degC and 1200 V alter inverter reliability?').terms.filter((t) => /\d|deg/.test(t)), []);
+  assert.ok(readQuestion('What followed the 2008 financial crisis in housing?').terms.includes('2008'));
+});

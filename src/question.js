@@ -93,7 +93,9 @@ export function readQuestion(question) {
   found.sort((a, b) => a.at - b.at);
   const seen = new Set();
   const all = found.map((x) => x.w).filter((w) => !seen.has(stem(w)) && seen.add(stem(w)));
-  const core = all.filter((w) => !WEAK.has(w));
+  // test conditions ("25 degC", "1200 V") are not what titles name; a year is kept
+  const plain = all.filter((w) => !/^(?:\d+(?:\.\d+)?|deg[cf]|kv|mv|ma|khz|mhz|ghz)$/.test(w) || /^(?:19|20)\d\d$/.test(w));
+  const core = (plain.length >= 2 ? plain : all).filter((w) => !WEAK.has(w));
   const terms = (core.length ? core : all).slice(0, 6);
   // two words of one group ("remote work" and "telework") are one concept
   const concepts = [];
