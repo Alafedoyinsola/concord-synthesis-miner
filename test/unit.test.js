@@ -291,3 +291,16 @@ test('a paper found in two databases keeps the citation count one of them gives'
   const r = rank([row('Coffee and mortality in adults', '9', 0, 'pubmed'), row('Coffee and mortality in adults', '9', 640, 'epmc'), row('Coffee and mortality in Oslo', '8', 0, 'x')], { concepts: [['coffee'], ['mortality']] });
   assert.equal(r.length, 2); assert.equal(r[0].cites, 640);
 });
+
+test('phrases are searched in the singular and the plural', async () => {
+  const { bothNumbers } = await import('../src/retrieve.js');
+  assert.deepEqual(bothNumbers(['sglt2 inhibitor', 'heat pumps', 'therapy', 'mindfulness', 'cbt']), ['sglt2 inhibitor', 'sglt2 inhibitors', 'heat pumps', 'heat pump', 'therapy', 'therapies', 'mindfulness', 'cbt']);
+});
+
+test('one member of a class does not crowd out the class', async () => {
+  const { varied } = await import('../src/retrieve.js');
+  const P2 = ['Atorvastatin A', 'Atorvastatin B', 'Atorvastatin C', 'Statins D', 'Statins E'].map((title, i) => ({ title, score: 10 - i }));
+  const c = { concepts: [['statins', 'atorvastatin']], question: 'Do statins prevent stroke?' };
+  assert.deepEqual(varied(P2, c).map((p) => p.title.slice(-1)).join(''), 'ABDEC');
+  assert.deepEqual(varied(P2, { ...c, question: 'Does atorvastatin prevent stroke?' }), P2);
+});

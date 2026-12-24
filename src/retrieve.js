@@ -89,10 +89,25 @@ export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed
 }
 
 const esc = (t) => (/^[a-z0-9]+$/i.test(t) ? t : `"${t}"`);
-const field = (cs, f) => cs.map((c) => `(${c.slice(0, 7).map((t) => `${f}:${esc(t)}`).join(' OR ')})`).join(' AND ');
+
+/** Each term in the singular and the plural: the databases match phrases as written ("SGLT2 inhibitor" misses "SGLT2 inhibitors"). */
+export function bothNumbers(ts) {
+  const out = new Set();
+  for (const t of ts) {
+    out.add(t);
+    const last = t.split(/\s+/).pop();
+    if (last.length < 4 || !/^[a-z-]+$/i.test(last)) continue;
+    if (/(?:ss|us|is|ics|ness|ity|ing|ism|ed)$/i.test(last)) continue;
+    if (/[^aeiou]ies$/i.test(t)) out.add(t.replace(/ies$/i, 'y'));
+    else if (/s$/i.test(t)) out.add(t.slice(0, -1));
+    else out.add(/[^aeiou]y$/i.test(t) ? t.replace(/y$/i, 'ies') : /(?:x|ch|sh)$/i.test(t) ? `${t}es` : `${t}s`);
+  }
+  return [...out];
+}
+const field = (cs, f) => cs.map((c) => `(${bothNumbers(c.slice(0, 7)).map((t) => `${f}:${esc(t)}`).join(' OR ')})`).join(' AND ');
 const REVIEWS = '(PUB_TYPE:"meta-analysis" OR PUB_TYPE:"systematic review" OR TITLE:"meta-analysis" OR TITLE:"systematic review")';
 
-const pm = (cs, f) => cs.map((c) => `(${c.slice(0, 7).map((t) => `"${t}"[${f}]`).join(' OR ')})`).join(' AND ');
+const pm = (cs, f) => cs.map((c) => `(${bothNumbers(c.slice(0, 7)).map((t) => `"${t}"[${f}]`).join(' OR ')})`).join(' AND ');
 
 /** The main concept as named, and its shortest wording of two words or more: the shorter finds more. */
 export function mainWordings(concept) {
@@ -121,6 +136,27 @@ export function byAspect(papers, ask) {
   const picked = [];
   for (let round = 0; round < 2; round++) for (const g of groups) { const p = ranked.find((x) => !picked.includes(x) && coverage([g], x.title) === 1); if (p) picked.push(p); }
   return [...picked, ...ranked.filter((p) => !picked.includes(p) && coverage(groups, `${p.title} ${p.abstract}`) >= 0.5)];
+}
+
+/**
+ * A class of things is not one member of it: of the papers whose title names the same narrower term
+ * (one drug of the class asked about), only the best two keep their place while others are to be had.
+ */
+export function varied(papers, { concepts, question = '' }) {
+  const asked = new Set(words(question).map(stem));
+  const narrow = (concepts[0] ?? []).filter((t) => /^[a-z]{7,}$/i.test(t) && !asked.has(stem(t)));
+  if (!narrow.length) return papers;
+  const seen = new Map();
+  const first = []; const later = [];
+  for (const p of papers) {
+    const t = narrow.find((n) => words(p.title).map(stem).includes(stem(n)));
+    const n = t ? (seen.get(t) ?? 0) + 1 : 0;
+    if (t) seen.set(t, n);
+    (n > 2 ? later : first).push(p);
+  }
+  // a much weaker paper is not worth the variety
+  const good = first.filter((p) => p.score == null || p.score >= (papers[0]?.score ?? 0) - 6);
+  return [...good, ...later, ...first.filter((p) => !good.includes(p))];
 }
 
 /** Fills in venues and citation counts when the question asks for them; without a reply they stay unstated. */
@@ -160,7 +196,7 @@ export async function retrieve(ask) {
   ])).flat();
   let best = rank(pool, ask);
   // few well-matched reviews usually means the subject is outside life science
-  if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6).length < 4) {
+  if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
       // the main concept alone: all terms at once can miss the central paper on it
       ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : [])]);
@@ -193,5 +229,6 @@ export async function retrieve(ask) {
     const fresh = best.filter((p) => p.year >= new Date().getFullYear() - 5);
     if (fresh.length >= 5) best = [...fresh, ...best.filter((p) => !fresh.includes(p))];
   }
+  best = varied(best, ask);
   return { papers: await withDetails(best.slice(0, MAX_SOURCES), ask.details), read, failed };
 }
