@@ -104,15 +104,26 @@ export function planConcepts(out) {
   return groups;
 }
 
+// words that say how something did, not what it was: every field's titles use them
+const BROAD = new Set('performance efficiency effectiveness efficacy output outputs outcome outcomes productivity quality success results result impact impacts effect effects influence role use usage adoption implementation application applications work workplace job jobs development improvement innovation'.split(' '));
+/**
+ * A concept named by a phrase ("workplace productivity") loses its broad one-word synonyms
+ * ("performance", "efficiency"), which match papers of any field ("performance of AI in dentistry").
+ */
+export function withoutBroad(group) {
+  if (!/[\s-]/.test(group[0])) return group;
+  return group.filter((t, i) => i === 0 || !BROAD.has(t));
+}
+
 /** Ask the model which concepts to search and what titles call them; the word-list reading is the fallback. */
 async function plan(ask) {
   if (!llmEnabled()) return ask;
   try {
     const out = await chat([
-      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about, most specific first. An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors). Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
+      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about, most specific first. An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700 });
-    const all = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length);
+    const all = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length).map(withoutBroad);
     const c = withoutAspects(ask.question, all);
     if (c.length) return { ...ask, aspects: all.filter((g) => !c.includes(g)).slice(0, 3), concepts: c, terms: c.map((g) => g[0]) };
   } catch (err) { console.error('search plan failed:', err.message); }

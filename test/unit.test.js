@@ -359,3 +359,10 @@ test('a percentage that follows from the ratio beside it is accepted, any other 
   assert.equal(checkDraft('Deaths fell by 20% (HR 0.80) [1].', p).kept, 0);
   assert.equal(checkDraft('Deaths fell in 14 trials (HR 0.86) [1].', p).kept, 0);
 });
+
+test('a phrase loses broad one-word synonyms, a single word keeps its own', async () => {
+  const { withoutBroad } = await import('../src/synthesis.js');
+  assert.deepEqual(withoutBroad(['workplace productivity', 'job performance', 'performance', 'efficiency']), ['workplace productivity', 'job performance']);
+  assert.deepEqual(withoutBroad(['productivity', 'performance']), ['productivity', 'performance']);
+  assert.deepEqual(withoutBroad(['sleep deprivation', 'insomnia']), ['sleep deprivation', 'insomnia']);
+});
