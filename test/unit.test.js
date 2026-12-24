@@ -351,3 +351,11 @@ test('a figure whose source spaces its thousands is recognised', () => {
   assert.equal(checkDraft('Across 15 trials, 20,241 patients had HR 0.86 [1].', p).kept, 1);
   assert.equal(checkDraft('Across 15 trials, 20341 patients had HR 0.86 [1].', p).kept, 0);
 });
+
+test('a percentage that follows from the ratio beside it is accepted, any other is not', () => {
+  const p = [{ title: 'T', year: 2021, cites: 0, abstract: 'Mortality HR 0.86 (95% CI 0.79-0.94) in 20241 patients.' }];
+  assert.equal(checkDraft('Deaths fell by 14% (HR 0.86) [1].', p).kept, 1);
+  assert.equal(checkDraft('Deaths fell by 24% (HR 0.86) [1].', p).kept, 0);
+  assert.equal(checkDraft('Deaths fell by 20% (HR 0.80) [1].', p).kept, 0);
+  assert.equal(checkDraft('Deaths fell in 14 trials (HR 0.86) [1].', p).kept, 0);
+});

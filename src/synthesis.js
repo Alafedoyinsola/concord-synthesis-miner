@@ -48,6 +48,9 @@ export const tidy = (d) => String(d)
   .replace(/\*\*/g, '').replace(/\((\d+(?:\s*,\s*\d+)*)\)(?=[.;,])/g, (m, g) => (g.split(',').every((n) => Number(n) <= 9) ? `[${g}]` : m))
   .replace(/([.!?])\s*((?:\[[\d\s,–-]+\]\s*)+)(?=\s|$|[A-Z])/g, (_, dot, c) => ` ${c.trim()}${dot} `);
 
+/** Percentages that follow from a ratio the same sentence gives: "14% lower (HR 0.86)", "a 30% higher risk (RR 1.30)". */
+const fromRatios = (s) => new Set([...s.replace(/(\d)·(\d)/g, '$1.$2').matchAll(/\b(?:HR|RR|OR|IRR|(?:hazard|risk|odds|rate) ratio)s?\b[^\d]{0,12}(\d\.\d+)/gi)].map((m) => String(Math.round(Math.abs(1 - Number(m[1])) * 100))));
+
 /** Keep only sentences whose citations exist and whose figures are in a cited source. */
 export function checkDraft(draft, papers, question = '') {
   const asked = nums(question); // a figure repeated from the question ("since 2022") claims nothing new
@@ -59,8 +62,9 @@ export function checkDraft(draft, papers, question = '') {
     for (const s of sentences(raw)) {
       const cites = [...s.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).flatMap((x) => { const [a, b] = x.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: Math.max(0, Math.min(b - a + 1, 20)) }, (_, i) => a + i) : [a]; }));
       const body = s.replace(/\[[\d\s,–-]+\]/g, ' ');
+      const implied = fromRatios(body); // the ratio itself must still be in the source
       const ok = cites.length > 0 && cites.every((c) => papers[c - 1])
-        && nums(body).every((n) => asked.includes(n) || cites.some((c) => { const p = papers[c - 1]; return stated(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).has(n); }));
+        && nums(body).every((n) => asked.includes(n) || (implied.has(n) && new RegExp(`(?<![\\d.])${n}\\s?%`).test(body)) || cites.some((c) => { const p = papers[c - 1]; return stated(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).has(n); }));
       if (!ok && !kept.length && !line.length && !dropped.length) lostOpening = true;
       (ok ? line : dropped).push(s);
     }
@@ -80,7 +84,7 @@ async function draft(ask, papers, first = null) {
       { role: 'assistant', content: first.text },
       { role: 'user', content: `These sentences were rejected, because they cite no source or contain a figure that is not in a source they cite:\n${first.dropped.map((x) => `- ${x}`).join('\n')}\nReturn the whole synthesis again with those sentences corrected: add the right citations, and remove or replace any figure the cited source does not state. Return only the synthesis.` },
     ] : []),
-  ], { timeoutMs: first ? 12000 : 20000, maxTokens: 1600 });
+  ], { timeoutMs: first ? 9000 : 20000, maxTokens: 1600 });
 }
 
 /**
@@ -201,7 +205,7 @@ async function build(input) {
       let c = checkDraft(text, papers, ask.question);
       // the correction costs a second model request (a daily quota), so only when the first draft cannot stand
       // or has lost its opening sentence, which holds the direct answer
-      if (c.dropped.length && (c.lostOpening || !(c.kept >= 3 && cited(c.text).size >= 2)) && Date.now() - t0 < 18000) {
+      if (c.dropped.length && (c.lostOpening || !(c.kept >= 3 && cited(c.text).size >= 2)) && Date.now() - t0 < 24000) {
         // one chance to correct what the check rejected; the corrected text is checked just the same
         try {
           const again = checkDraft(await draft(ask, papers, { text, dropped: c.dropped }), papers, ask.question);
