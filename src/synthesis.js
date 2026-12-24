@@ -36,21 +36,24 @@ export const tidy = (d) => String(d)
   .replace(/([.!?])\s*((?:\[[\d\s,–-]+\]\s*)+)(?=\s|$|[A-Z])/g, (_, dot, c) => ` ${c.trim()}${dot} `);
 
 /** Keep only sentences whose citations exist and whose figures are in a cited source. */
-export function checkDraft(draft, papers) {
+export function checkDraft(draft, papers, question = '') {
+  const asked = nums(question); // a figure repeated from the question ("since 2022") claims nothing new
   const kept = [];
   const dropped = [];
+  let lostOpening = false;
   for (const raw of tidy(draft).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
     const line = [];
     for (const s of sentences(raw)) {
       const cites = [...s.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).flatMap((x) => { const [a, b] = x.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: Math.max(0, Math.min(b - a + 1, 20)) }, (_, i) => a + i) : [a]; }));
       const body = s.replace(/\[[\d\s,–-]+\]/g, ' ');
       const ok = cites.length > 0 && cites.every((c) => papers[c - 1])
-        && nums(body).every((n) => cites.some((c) => { const p = papers[c - 1]; return nums(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).includes(n); }));
+        && nums(body).every((n) => asked.includes(n) || cites.some((c) => { const p = papers[c - 1]; return nums(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).includes(n); }));
+      if (!ok && !kept.length && !line.length && !dropped.length) lostOpening = true;
       (ok ? line : dropped).push(s);
     }
     if (line.length) kept.push(line.join(' '));
   }
-  return { text: kept.join('\n'), kept: kept.reduce((n, l) => n + sentences(l).length, 0), dropped };
+  return { text: kept.join('\n'), kept: kept.reduce((n, l) => n + sentences(l).length, 0), dropped, lostOpening };
 }
 
 const cited = (text) => new Set([...text.matchAll(/\[([\d\s,–-]+)\]/g)].flatMap((m) => m[1].match(/\d+/g).map(Number)));
@@ -175,13 +178,14 @@ async function build(input) {
   if (llmEnabled()) {
     try {
       const text = await draft(ask, papers);
-      let c = checkDraft(text, papers);
+      let c = checkDraft(text, papers, ask.question);
       // the correction costs a second model request (a daily quota), so only when the first draft cannot stand
-      if (c.dropped.length && !(c.kept >= 3 && cited(c.text).size >= 2) && Date.now() - t0 < 18000) {
+      // or has lost its opening sentence, which holds the direct answer
+      if (c.dropped.length && (c.lostOpening || !(c.kept >= 3 && cited(c.text).size >= 2)) && Date.now() - t0 < 18000) {
         // one chance to correct what the check rejected; the corrected text is checked just the same
         try {
-          const again = checkDraft(await draft(ask, papers, { text, dropped: c.dropped }), papers);
-          if (again.kept > c.kept) c = again;
+          const again = checkDraft(await draft(ask, papers, { text, dropped: c.dropped }), papers, ask.question);
+          if (again.kept > c.kept || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
         } catch (err) { console.error('correction failed:', err.message); }
       }
       removed = c.dropped.length;
@@ -205,7 +209,7 @@ async function build(input) {
   const how = method === 'model'
     ? `Basis: ${mix(used)}, read as abstracts from ${read.join(', ')}. Drafted by ${llmModel()}; each sentence was checked to cite a source containing its figures.`
     : `Basis: ${mix(used)}, read as abstracts from ${read.join(', ')}. Conclusions are quoted, not combined statistically.`;
-  const limits = [ask.from && (ask.to ? `published ${ask.from} to ${ask.to}` : `published since ${ask.from}`), ask.peerReviewed && 'preprints left out'].filter(Boolean).join(', ');
+  const limits = [ask.from && (ask.to ? `published ${ask.from} to ${ask.to}` : `published since ${ask.from}`), ask.peerReviewed && 'preprints and repository items left out'].filter(Boolean).join(', ');
   return {
     answer: `${body}\n\n${how}${limits ? ` Limited as asked: ${limits}.` : ''}${ask.details ? ' Citation counts are from OpenAlex, Crossref or Europe PMC.' : ''}${gap} Not a formal systematic review.\n\n${refs}`,
     source_count: used.length, sources: used.map((p) => p.url), brief: clip(`${used.length} sources: ${ask.terms.join(' ')}`, 80), method, studies: used.map(pub),

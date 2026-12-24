@@ -251,3 +251,12 @@ test('limits a question sets on years, peer review and reference details are kep
   assert.deepEqual(got.map((x) => x.title), ['Bridge corrosion sensors C']);
   assert.equal(details({ journal: 'Wear', doi: '10.1/x', cites: 0, citesKnown: false }), 'Venue: Wear. DOI: https://doi.org/10.1/x. Cited by: not known.');
 });
+
+test('a figure from the question passes the check, and a lost opening sentence is noticed', async () => {
+  const { checkDraft } = await import('../src/synthesis.js');
+  const papers = [{ title: 'T', abstract: 'Accuracy was 91%.', year: 2024 }];
+  const d = 'Since 2022 accuracy reached 91% [1]. It was 44% elsewhere [1].';
+  assert.equal(checkDraft(d, papers).lostOpening, true);
+  const c = checkDraft(d, papers, 'studies since 2022?');
+  assert.deepEqual([c.kept, c.dropped.length, c.lostOpening], [1, 1, false]);
+});

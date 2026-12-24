@@ -41,7 +41,7 @@ export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed
     .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
     .filter((p) => { const k = words(p.title).join(' '); const dup = seen.has(k) || (p.doi && seen.has(p.doi)); seen.add(k); if (p.doi) seen.add(p.doi); return !dup; })
     // limits the question itself sets on what may be read
-    .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || p.kind !== 'preprint'))
+    .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || (p.kind !== 'preprint' && !p.repository)))
     // "what drives X": a paper on what X drives answers another question
     .filter((p) => !causeOf || !asExposure(p.title, concepts.flat()))
     .map((p) => {

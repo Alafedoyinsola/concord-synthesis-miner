@@ -37,7 +37,7 @@ export async function openAlex(terms, from = null) {
     const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=20&filter=has_abstract:true,is_retracted:false${from ? `,from_publication_date:${from}-01-01` : ''}&select=id,doi,title,publication_year,type,cited_by_count,abstract_inverted_index,primary_location&search=${encodeURIComponent(terms.join(' '))}${OPENALEX_KEY ? `&api_key=${encodeURIComponent(OPENALEX_KEY)}` : ''}`, { timeoutMs: 6000, attempts: 1 });
     return (r.results ?? []).filter((a) => a.title).map((a) => ({
       title: clean(a.title), year: a.publication_year ?? null, cites: a.cited_by_count ?? 0, abstract: clean(unInvert(a.abstract_inverted_index)),
-      kind: kindOf([a.type ?? ''], a.title), doi: a.doi?.replace('https://doi.org/', '').toLowerCase() ?? null, via: 'OpenAlex', journal: clean(a.primary_location?.source?.display_name) || null, url: a.doi ?? a.id,
+      kind: kindOf([a.type ?? ''], a.title), doi: a.doi?.replace('https://doi.org/', '').toLowerCase() ?? null, via: 'OpenAlex', journal: clean(a.primary_location?.source?.display_name) || null, repository: a.primary_location?.source?.type === 'repository', url: a.doi ?? a.id,
     }));
   });
 }
