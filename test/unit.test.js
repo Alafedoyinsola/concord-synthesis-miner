@@ -322,3 +322,18 @@ test('a reply cut off mid-sentence goes to the next model, and Gemini gets room 
     for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
   }
 });
+
+test('a model that hangs leaves time for the next one', async () => {
+  Object.assign(process.env, { LLM_API_KEY: 'k-one', LLM_MODEL: 'main-hangs', LLM_BASE_URL: 'https://api.groq.com/openai/v1', LLM2_API_KEY: 'k-two', LLM2_MODEL: 'quick-one' });
+  const real = globalThis.fetch;
+  globalThis.fetch = (url, o) => (JSON.parse(o.body).model === 'main-hangs'
+    ? new Promise((_, no) => { o.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))); })
+    : Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content: 'quick answer' } }] }))));
+  try {
+    const { chat } = await import('../src/llm.js');
+    assert.equal(await chat([{ role: 'user', content: 'x' }], { timeoutMs: 8000 }), 'quick answer');
+  } finally {
+    globalThis.fetch = real;
+    for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
+  }
+});

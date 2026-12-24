@@ -70,7 +70,8 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
     const m = p.model;
     if (last && left() < 3000) break;
     try {
-      return await complete(p, messages, { timeoutMs: left(), maxTokens });
+      // a model that hangs may use half the time left, so that the next one still gets its turn
+      return await complete(p, messages, { timeoutMs: p === (ready.at(-1) ?? main) ? left() : Math.min(left(), Math.max(4000, left() / 2)), maxTokens });
     } catch (err) {
       last = err;
       if (p !== ready.at(-1)) console.error(`model ${m} failed, trying the next: ${err.message}`);
