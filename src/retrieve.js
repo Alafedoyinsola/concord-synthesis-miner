@@ -53,6 +53,15 @@ export function rank(papers, { concepts, recent, causeOf }, now = new Date().get
     .sort((a, b) => b.score - a.score)
     // "what drives X": titles naming causes, when there are enough of them
     .filter((p, _, all) => !causeOf || all.filter((x) => CAUSE_TITLE.test(x.title)).length < 3 || CAUSE_TITLE.test(p.title));
+  // several concepts, most specific first: papers whose title is about the first one lead, and the
+  // rest only fill up (a title naming just the side concepts is usually about something else)
+  if (concepts.length >= 3) {
+    const lead = scored.filter((p) => p.inAll >= 0.5 && coverage([concepts[0]], p.title) === 1);
+    // the field's landmark (by far the most cited paper on the main concept) is always read
+    const top = [...lead].sort((x, y) => y.cites - x.cites)[0];
+    if (top && top.cites >= 300 && top.inAll >= 0.66 && lead.indexOf(top) > 2) { lead.splice(lead.indexOf(top), 1); lead.splice(2, 0, top); }
+    if (lead.length >= 4) return [...lead, ...scored.filter((p) => !lead.includes(p) && p.inAll >= 0.8 && p.inTitle >= 0.6)];
+  }
   // a title naming the topic marks a paper about it; looser matches are used only when those are few
   const strict = scored.filter((p) => p.inAll >= 0.8 && p.inTitle >= (concepts.length <= 2 ? 1 : 0.6));
   if (strict.length >= 3) return strict;
@@ -68,6 +77,13 @@ const field = (cs, f) => cs.map((c) => `(${c.slice(0, 7).map((t) => `${f}:${esc(
 const REVIEWS = '(PUB_TYPE:"meta-analysis" OR PUB_TYPE:"systematic review" OR TITLE:"meta-analysis" OR TITLE:"systematic review")';
 
 const pm = (cs, f) => cs.map((c) => `(${c.slice(0, 7).map((t) => `"${t}"[${f}]`).join(' OR ')})`).join(' AND ');
+
+/** The main concept as named, and its shortest wording of two words or more: the shorter finds more. */
+export function mainWordings(concept) {
+  const short = concept.slice(1).filter((t) => words(t).length > 1 || t.includes('-')).sort((a, b) => a.length - b.length);
+  const inside = short.find((t) => concept[0].includes(t));
+  return [...new Set([concept[0], inside ?? concept[1]].filter(Boolean))];
+}
 
 // a database that is down is left alone for five minutes, so an outage does not slow every answer
 const rest = new Map();
@@ -99,7 +115,9 @@ export async function retrieve(ask) {
   let best = rank(pool, ask);
   // few well-matched reviews usually means the subject is outside life science
   if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6).length < 4) {
-    const wide = await Promise.all([get('OpenAlex', () => openAlex(terms)), get('Crossref', () => crossref(terms)), get('arXiv', () => arxiv(terms))]);
+    const wide = await Promise.all([get('OpenAlex', () => openAlex(terms)), get('Crossref', () => crossref(terms)), get('arXiv', () => arxiv(terms)),
+      // the main concept alone: all terms at once can miss the central paper on it
+      ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t]))) : [])]);
     pool.push(...wide.flat());
     best = rank(pool, ask);
     // still thin: search again on the two most specific concepts only, and rank on those

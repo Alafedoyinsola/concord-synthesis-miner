@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readQuestion } from '../src/question.js';
 import { parsePubMed } from '../src/sources/papers.js';
-import { rank } from '../src/retrieve.js';
+import { mainWordings, rank } from '../src/retrieve.js';
 import { checkDraft, keySentence } from '../src/synthesis.js';
 
 const pad = ' This sentence only makes the abstract long enough to be considered by the ranking step in this test, and says nothing else.'.repeat(2);
@@ -175,4 +175,24 @@ test('a question that names no topic is recognised, and one that does is not', (
   for (const q of ['does the evidence support a positive effect?', 'Is the evidence strong?']) assert.equal(readQuestion(q).noTopic, true, q);
   for (const q of ['Does the evidence support a positive effect of exercise on depression?', 'Do heat pumps work?', 'Is minimum wage good?']) assert.equal(readQuestion(q).noTopic, false, q);
   assert.deepEqual(readQuestion('Does the evidence support a positive effect of exercise on depression?').terms, ['exercise', 'depression']);
+});
+
+test('with several concepts, papers titled on the main one come first', () => {
+  const p = (title, i) => ({ title, abstract: `${title}. We study test-time compute and chain-of-thought reasoning in language models. ${'More text here. '.repeat(15)}`, year: 2025, cites: 10, kind: 'study', doi: `10.1/${i}` });
+  const concepts = [['test-time compute'], ['chain-of-thought'], ['pretraining scale'], ['reasoning']];
+  const got = rank([p('Chain-of-Thought Reasoning Prompts and Pretraining Scale', 9), ...['A', 'B', 'C', 'D'].map((x, i) => p(`Scaling Test-Time Compute ${x}`, i))], { concepts, recent: false });
+  assert.match(got[0].title, /Test-Time Compute/);
+  assert.equal(got.slice(0, 4).filter((x) => /Test-Time/.test(x.title)).length, 4);
+});
+
+test('the main concept is also searched by its shorter wording', () => {
+  assert.deepEqual(mainWordings(['test-time compute scaling', 'inference compute', 'test-time compute']), ['test-time compute scaling', 'test-time compute']);
+  assert.deepEqual(mainWordings(['coffee']), ['coffee']);
+});
+
+test('the most cited paper on the main concept keeps a place among the sources', () => {
+  const p = (title, i, cites) => ({ title, abstract: `${title}. We study test-time compute, reasoning and chain-of-thought. ${'More text here. '.repeat(15)}`, year: 2025, cites, kind: 'study', doi: `10.1/${i}` });
+  const rows = Array.from({ length: 9 }, (_, i) => p(`Chain-of-Thought Reasoning with Test-Time Compute ${i}`, i, 20));
+  const got = rank([...rows, p('Test-Time Compute Beats Parameters', 99, 3000)], { concepts: [['test-time compute'], ['chain-of-thought'], ['reasoning']], recent: false });
+  assert.ok(got.slice(0, 3).some((x) => x.cites === 3000));
 });
