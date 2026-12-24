@@ -146,7 +146,15 @@ async function build(input) {
   if (!question) throw new InputError('question is required');
   if (question.length > 1000) throw new InputError('question is longer than 1000 characters');
   const t0 = Date.now();
-  const ask = await plan(readQuestion(question));
+  // names only: shows whether a caller sends the topic in some other field
+  const others = Object.keys(input).filter((k) => !['question', 'query'].includes(k)).slice(0, 8).map((k) => clip(k, 40));
+  if (others.length) console.log(JSON.stringify({ otherFields: others }));
+  const read0 = readQuestion(question);
+  if (read0.noTopic) {
+    console.log(JSON.stringify({ rs: clip(question, 220), by: 'no-topic' }));
+    return { answer: `The question "${clip(question, 200)}" does not name what the effect is of, or on what, so no body of evidence can be identified and no conclusion, positive or negative, would be justified. No studies were searched. Ask again naming the intervention or exposure and the outcome, for example "Does the evidence support a positive effect of exercise on depression in adults?"`, source_count: 0, sources: [], brief: 'Question names no topic', method: 'none', studies: [] };
+  }
+  const ask = await plan(read0);
   if (!ask.terms.length) throw new InputError('question names no topic to search for');
   const { papers, read, failed } = await retrieve(ask);
   const gap = failed.length ? ` ${failed.join(' and ')} could not be read, so studies found only there are missing.` : '';

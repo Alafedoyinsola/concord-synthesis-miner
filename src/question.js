@@ -17,7 +17,10 @@ const BOILER = [
 export const CAUSE_Q = /\b(?:what (?:drives|causes|influences|determines|explains)|(?:main |key |major )?(?:causes|drivers|determinants|contributors) (?:of|behind)|factors? (?:influencing|driving|behind|affecting|contributing to|shaping|that (?:drive|influence|affect|cause|shape)))\b/i;
 const STOP = new Set('according based a an the of on in to for with by at as is are was were be been do does did has have had what which who how why when where whether that this these those it its their there and or but not vs versus between among about regarding concerning over under into than then from up down out more most less very can could will would should may might must also any all some each other such one two three we us our you your i me my people'.split(' '));
 // words that carry little topic on their own: searched only when nothing better is left
-const WEAK = new Set('effect effects impact impacts influence role relationship association associations link outcome outcomes benefit benefits risk risks use using used improve improves reduce reduces increase increases affect affects cause causes works better best effective effectiveness efficacy safety including across agree disagree where harm harms harmful hike hikes raise raising change changes primary main source sources viability feasibility arguments argument against pros cons implementation adoption factors aspects issues influencing influences influenced affecting key drivers driving determinants contributors contributing'.split(' '));
+const WEAK = new Set('effect effects impact impacts influence role relationship association associations link outcome outcomes benefit benefits risk risks use using used improve improves reduce reduces increase increases affect affects cause causes works better best effective effectiveness efficacy safety including across agree disagree where harm harms harmful hike hikes raise raising change changes primary main source sources viability feasibility arguments argument against pros cons implementation adoption factors aspects issues influencing influences influenced affecting key drivers driving determinants contributors contributing support supports positive negative'.split(' '));
+
+// words that make a question about evidence in general, whatever its topic
+const GENERIC = new Set('support supports supported positive negative beneficial significant significance real true strong weak good bad work conclusive claim claims hypothesis theory intervention treatment topic question answer result results data trial trials favour favor better treatments interventions'.split(' '));
 
 export const words = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’]s\b/g, '').split(/[^a-z0-9.+-]+/).map((w) => w.replace(/^[.+-]+|[.-]+$/g, '')).filter(Boolean);
 export const stem = (w) => (w.length > 4 ? w.replace(/(?:ies|y)$/, 'i').replace(/(?:ing|ed|es|s)$/, '') : w.replace(/s$/, ''));
@@ -59,5 +62,5 @@ export function readQuestion(question) {
   // two words of one group ("remote work" and "telework") are one concept
   const concepts = [];
   for (const w of terms) if (!concepts.some((c) => c.includes(w))) concepts.push(groupOf(w));
-  return { question: q, terms: concepts.map((c) => c[0]), concepts, causeOf: CAUSE_Q.test(q), recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
+  return { question: q, terms: concepts.map((c) => c[0]), concepts, noTopic: terms.every((w) => WEAK.has(w) || GENERIC.has(w)), causeOf: CAUSE_Q.test(q), recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
 }

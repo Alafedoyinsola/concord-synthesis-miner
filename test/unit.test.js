@@ -170,3 +170,9 @@ test('a question on what drives a topic skips papers on what the topic drives', 
   assert.deepEqual(rank(P, ask).map((p) => p.url).sort(), ['b', 'c', 'd']);
   assert.ok(rank(P, { concepts: [t] }).some((p) => p.url === 'a'));
 });
+
+test('a question that names no topic is recognised, and one that does is not', () => {
+  for (const q of ['does the evidence support a positive effect?', 'Is the evidence strong?']) assert.equal(readQuestion(q).noTopic, true, q);
+  for (const q of ['Does the evidence support a positive effect of exercise on depression?', 'Do heat pumps work?', 'Is minimum wage good?']) assert.equal(readQuestion(q).noTopic, false, q);
+  assert.deepEqual(readQuestion('Does the evidence support a positive effect of exercise on depression?').terms, ['exercise', 'depression']);
+});
