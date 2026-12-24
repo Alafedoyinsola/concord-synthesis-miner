@@ -57,6 +57,19 @@ export function yearLimits(q, now = new Date().getFullYear()) {
   return { from: null, to: null };
 }
 
+/**
+ * Concepts left after dropping those the question only lists to consider: in "arguments for nuclear
+ * energy, considering safety and economic viability" a paper need not name safety to be relevant.
+ */
+export function withoutAspects(question, concepts) {
+  const at = question.search(/\b(?:considering|taking into account|in terms of|with (?:regard|respect|attention) to|covering|addressing)\b/i);
+  if (at < 0) return concepts;
+  const [before, after] = [question.slice(0, at), question.slice(at)].map((x) => ` ${words(x).map(stem).join(' ')} `);
+  const inside = (t, text) => text.includes(` ${words(t).map(stem).join(' ')} `);
+  const kept = concepts.filter((c) => c.some((t) => inside(t, before)) || !inside(c[0], after));
+  return kept.length ? kept : concepts;
+}
+
 export function readQuestion(question) {
   const q = String(question).replace(/\s+/g, ' ').trim();
   let t = ` ${q.toLowerCase()} `;

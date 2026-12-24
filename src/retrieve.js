@@ -35,7 +35,18 @@ export function asExposure(title, topic) {
 // a title about causes: preferred when the question asks what drives something
 const CAUSE_TITLE = /\b(?:drivers?|driving|causes?|causal|determinants?|attribut\w*|contribut\w*|sources?|anthropogenic|emissions?|forcing|mechanisms?|factors?)\b/i;
 
-export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed }, now = new Date().getFullYear()) {
+// country names and their adjectives in common use, for spotting a study of one place
+const COUNTRIES = (() => {
+  const dn = new Intl.DisplayNames(['en'], { type: 'region' });
+  const out = [];
+  for (let a = 65; a < 91; a++) for (let b = 65; b < 91; b++) { const c = String.fromCharCode(a, b); let n; try { n = dn.of(c); } catch { continue; } if (n && n !== c && !/^(?:unknown|pseudo|world|european union|eurozone|united nations)/i.test(n)) out.push(n.replace(/\s*\(.*\)/, '')); }
+  return [...new Set([...out, 'USA', 'UK', 'Turkey', 'Czech Republic', 'Ivory Coast'])];
+})();
+const PLACE = new RegExp(`\\b(?:${COUNTRIES.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})\\b`);
+/** A study of one country or case, by its title, that the question did not ask about. */
+export const oneplace = (title, question = '') => { const m = title.match(PLACE)?.[0]; return m ? !question.toLowerCase().includes(m.toLowerCase()) : /\bcase stud(?:y|ies) (?:of|in|from)\b|:\s*(?:the|a) case of\b/i.test(title) && !/\bcase stud/i.test(question); };
+
+export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed, question }, now = new Date().getFullYear()) {
   const seen = new Set();
   const scored = papers
     .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
@@ -49,7 +60,7 @@ export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed
       const inAll = coverage(concepts, `${p.title} ${p.abstract}`);
       const age = p.year ? Math.max(0, now - p.year) : 15;
       const score = inTitle * 7 + inAll * 5 + (DESIGN[p.kind] ?? 1) * 0.9 + Math.min(2.4, Math.log10(1 + p.cites) * 0.8) - Math.min(recent ? 4 : 2, age * (recent ? 0.35 : 0.12))
-        + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0);
+        + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0) - (question && oneplace(p.title, question) ? 3 : 0);
       return { ...p, inTitle, inAll, score };
     })
     .sort((a, b) => b.score - a.score)
@@ -90,6 +101,24 @@ export function mainWordings(concept) {
 // a database that is down is left alone for five minutes, so an outage does not slow every answer
 const rest = new Map();
 const resting = (name) => (rest.get(name) ?? 0) > Date.now();
+
+// what titles call the aspects questions most often list
+const ASPECT_WORDS = [[/environment|climate|emission/, ['environmental', 'emissions', 'carbon', 'life cycle', 'decarbonization']], [/safe|risk|accident/, ['safety', 'accident', 'accidents', 'risk', 'mortality']], [/econom|cost|financ|viab/, ['economic', 'economics', 'cost', 'costs', 'levelized cost', 'investment']]];
+export const aspectWords = (group) => [...new Set([...group, ...ASPECT_WORDS.filter(([re]) => re.test(group[0])).flatMap(([, w]) => w)])];
+
+/**
+ * Sources for a question that lists aspects to consider: about the main topic by title, two for each
+ * aspect in turn (naming it in the title, well cited and broad ones first), then the rest.
+ */
+export function byAspect(papers, ask) {
+  const groups = ask.aspects.map(aspectWords);
+  const ranked = rank(papers, { ...ask, concepts: ask.concepts.slice(0, 1) }).filter((p) => p.inTitle === 1)
+    .map((p) => ({ ...p, score: p.score + Math.log10(1 + p.cites) * 1.5 + coverage(groups, `${p.title} ${p.abstract}`) * 4 }))
+    .sort((a, b) => b.score - a.score);
+  const picked = [];
+  for (let round = 0; round < 2; round++) for (const g of groups) { const p = ranked.find((x) => !picked.includes(x) && coverage([g], x.title) === 1); if (p) picked.push(p); }
+  return [...picked, ...ranked.filter((p) => !picked.includes(p) && coverage(groups, `${p.title} ${p.abstract}`) >= 0.5)];
+}
 
 /** Fills in venues and citation counts when the question asks for them; without a reply they stay unstated. */
 async function withDetails(papers, wanted) {
@@ -140,6 +169,11 @@ export async function retrieve(ask) {
       const again = rank(pool, { ...ask, concepts: concepts.slice(0, 2) });
       if (again.length > best.length) best = again;
     }
+  }
+  if (ask.aspects?.length) {
+    const more = await Promise.all(ask.aspects.map((g) => get('OpenAlex', () => openAlex([terms[0], g[0]], from))));
+    const chosen = byAspect([...pool, ...more.flat()], ask);
+    if (chosen.length >= 4) best = chosen;
   }
   if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
   // a question on NIST standards: the documents themselves, as named in the question or by the papers

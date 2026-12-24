@@ -267,3 +267,21 @@ test('an abbreviation or an open bracket does not end a sentence', async () => {
   assert.deepEqual(sentences('It was seen (A. 5 cases) [1]. Next [2].'), ['It was seen (A. 5 cases) [1].', 'Next [2].']);
   assert.deepEqual(sentences('There is no. 4 results [1].').length, 1);
 });
+
+test('aspects a question only lists are not required, and one-country studies rank lower', async () => {
+  const { withoutAspects } = await import('../src/question.js');
+  const { oneplace } = await import('../src/retrieve.js');
+  const cs = [['wind power', 'wind energy'], ['noise'], ['cost', 'economics']];
+  assert.deepEqual(withoutAspects('Arguments for wind power, considering noise and cost?', cs), [cs[0]]);
+  assert.deepEqual(withoutAspects('Does noise from wind power matter?', cs), cs);
+  assert.equal(oneplace('Wind power economics in Kenya', 'arguments for wind power'), true);
+  assert.equal(oneplace('Wind power economics in Kenya', 'wind power in Kenya'), false);
+  assert.equal(oneplace('Wind power economics: a global review', 'arguments for wind power'), false);
+});
+
+test('each listed aspect gets a source about the main topic', async () => {
+  const { byAspect } = await import('../src/retrieve.js');
+  const p = (title, cites) => ({ title, cites, year: 2024, kind: 'study', abstract: `${title}. `.repeat(12) });
+  const out = byAspect([p('Wind power turbine paint', 900), p('Wind power cost trends', 50), p('Wind power safety record', 5), p('Solar cost', 999)], { concepts: [['wind power']], aspects: [['safety'], ['cost']], question: 'wind power?' });
+  assert.deepEqual(out.map((x) => x.title), ['Wind power safety record', 'Wind power cost trends']);
+});
