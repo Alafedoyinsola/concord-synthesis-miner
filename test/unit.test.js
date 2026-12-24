@@ -337,3 +337,10 @@ test('a model that hangs leaves time for the next one', async () => {
     for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
   }
 });
+
+test('drug classes named in full are one concept, with their short names', () => {
+  const a = readQuestion('Synthesize studies on sodium-glucose cotransporter 2 inhibitors in kidney disease with citations.');
+  assert.deepEqual(a.terms, ['sodium-glucose cotransporter 2 inhibitors', 'kidney', 'disease']);
+  assert.ok(a.concepts[0].includes('sglt2 inhibitors'));
+  assert.equal(readQuestion('Do SGLT2 inhibitors protect the kidneys?').terms[0], 'sglt2 inhibitors');
+});

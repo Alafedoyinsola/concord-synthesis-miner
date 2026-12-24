@@ -7,6 +7,7 @@ const BOILER = [
   /\b(?:the\s+)?(?:main\s+|key\s+)?(?:arguments?|case|points?)\s+(?:for\s+and\s+against|for\s+or\s+against|for|against)\b/gi,
   /\b(?:pros\s+and\s+cons|advantages\s+and\s+disadvantages|benefits\s+and\s+drawbacks|strengths\s+and\s+weaknesses|costs\s+and\s+benefits)\b(?:\s+of)?/gi,
   /\b(?:considering|taking into account|with regard to|in terms of|in the next \d+ years|over the next \d+ years|implementing|adopting)\b/gi,
+  /\bwith\s+(?:full\s+|proper\s+|inline\s+)?(?:citations?|references)\b/gi,
   /\b(?:please|kindly|can you|could you|i need|i want|give me|provide|write|prepare|produce)\b/gi,
   /\b(?:summari[sz]e|synthesi[sz]e|review|compare|combine|integrate|gather|collect|consolidate|describe|explain|discuss|assess|evaluate|outline|analy[sz]e)\b(?:\s+and\s+\b(?:summari[sz]e|synthesi[sz]e|review|compare)\b)?/gi,
   /\b(?:the\s+)?(?:latest|recent|current|newest|available|existing|published|peer[- ]reviewed|scientific|academic|empirical|key|main|major)\b/gi,
@@ -38,6 +39,11 @@ const SAME = [
   ['exercise', 'physical activity', 'physical training'], ['depression', 'depressive'], ['anxiety', 'anxious'], ['social media', 'social networking'], ['artificial intelligence', 'machine learning', 'deep learning', 'generative ai'],
   ['climate change', 'global warming'], ['nuclear energy', 'nuclear power'], ['four-day work week', 'four-day week', 'compressed work week', 'reduced working hours'], ['electric vehicles', 'electric cars', 'battery electric'], ['intermittent fasting', 'time-restricted eating', 'alternate-day fasting'], ['stroke', 'cerebrovascular'],
   ['vaccine', 'vaccination', 'immunization', 'immunisation'], ['elderly', 'older adults', 'aged'], ['jobs', 'employment', 'unemployment'], ['stability', 'degradation', 'durability'], ['glp-1', 'glucagon-like peptide-1', 'semaglutide', 'liraglutide'],
+  // drug classes, as named in full and as titles shorten them
+  ['sodium-glucose cotransporter 2 inhibitors', 'sodium-glucose cotransporter-2 inhibitors', 'sodium-glucose co-transporter 2 inhibitors', 'sglt2 inhibitors', 'sglt-2 inhibitors', 'sglt2i'],
+  ['proton pump inhibitors', 'ppis'], ['selective serotonin reuptake inhibitors', 'ssris'], ['nonsteroidal anti-inflammatory drugs', 'non-steroidal anti-inflammatory drugs', 'nsaids'],
+  ['immune checkpoint inhibitors', 'pd-1 inhibitors', 'pd-l1 inhibitors', 'checkpoint inhibitors'], ['angiotensin-converting enzyme inhibitors', 'ace inhibitors'], ['direct oral anticoagulants', 'doacs', 'noacs'],
+  ['dipeptidyl peptidase-4 inhibitors', 'dpp-4 inhibitors'], ['pcsk9 inhibitors', 'evolocumab', 'alirocumab'],
 ];
 const PHRASES = [...SAME.flat().filter((x) => x.includes(' ')), 'minimum wage', 'solar cell', 'solar cells', 'heart failure', 'preserved ejection fraction', 'receptor agonists', 'type 2 diabetes', 'type 1 diabetes', 'blood pressure', 'mental health', 'human health', 'gut microbiome', 'air pollution', 'carbon tax', 'supply chain', 'long covid', 'vitamin d', 'vitamin c', 'red meat', 'screen time', 'sleep deprivation', 'universal basic income', 'renewable energy', 'quantum computing', 'gene editing', 'heat pumps', 'interest rates', 'economic growth'].sort((a, b) => b.length - a.length);
 
