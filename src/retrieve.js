@@ -1,7 +1,7 @@
 // Chooses which studies to read: on topic first, then stronger designs, then citations and recency.
 import { UpstreamError } from './http.js';
 import { stem, words } from './question.js';
-import { arxiv, crossref, europePmc, openAlex, pubMed } from './sources/papers.js';
+import { arxiv, crossref, europePmc, nistDocument, nistIds, openAlex, pubMed } from './sources/papers.js';
 
 const DESIGN = { 'systematic review or meta-analysis': 3, 'randomised trial': 2, review: 1.5, study: 1, preprint: 0.5 };
 export const MAX_SOURCES = 7;
@@ -130,5 +130,12 @@ export async function retrieve(ask) {
     }
   }
   if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
+  // a question on NIST standards: the documents themselves, as named in the question or by the papers
+  // found, are read ahead of papers about them
+  if (/\b(?:NIST|FIPS)\b/i.test(ask.question ?? '')) {
+    const ids = nistIds([ask.question, ask.question, ...best.slice(0, 12).map((p) => `${p.title}. ${p.abstract}`)], { min: 2 }); // one passing mention is not enough
+    const docs = (await Promise.all(ids.map((id) => nistDocument(id).catch(() => null)))).filter(Boolean);
+    best = [...docs, ...best.filter((p) => !docs.some((d) => d.doi === p.doi))];
+  }
   return { papers: best.slice(0, MAX_SOURCES), read, failed };
 }

@@ -227,3 +227,11 @@ test('the second provider answers when the main model is out of requests, and it
     for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
   }
 });
+
+test('NIST documents are recognised by number, and make the answer on them certain', async () => {
+  const { nistIds } = await import('../src/sources/papers.js');
+  const { withCertainty } = await import('../src/synthesis.js');
+  assert.deepEqual(nistIds(['Uses FIPS 203, 204, and 205 and SP 800-208.', 'FIPS 203/204 in practice; FIPS 203 again']).map((x) => x.join(' ')), ['FIPS 203', 'FIPS 204', 'FIPS 205', 'SP 800-208']);
+  assert.deepEqual(nistIds(['nothing here, 203 people']), []);
+  assert.match(withCertainty('A [1].', [{ kind: 'official standard' }, { kind: 'study' }]), /high on what the standards are.*1 other source/);
+});

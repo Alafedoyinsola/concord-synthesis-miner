@@ -111,6 +111,8 @@ function mix(papers) {
  */
 export function withCertainty(body, used) {
   if (/\b(?:certain(?:ty)?|uncertain(?:ty)?|limitations?|limited evidence|missing|caution|confidence)\b/i.test(body)) return body;
+  const official = used.filter((p) => p.kind === 'official standard').length;
+  if (official) return `${body} How certain: high on what the standards are and when they were issued, which is read from the issuer's own publication records${used.length > official ? `; lower on putting them into practice, which rests on ${plural(used.length - official, 'other source')} read as ${used.length - official > 1 ? 'abstracts' : 'an abstract'}` : ''}.`;
   const reviews = used.filter((p) => /review|meta/.test(p.kind)).length;
   const design = reviews ? `${plural(reviews, 'review')} among ${plural(used.length, 'source')}` : `${used.length} primary ${used.length === 1 ? 'study' : 'studies'} and no systematic review`;
   return `${body} How certain: moderate at best, since this rests on ${design}, read as abstracts and not appraised for risk of bias; the direction of the findings is firmer than any single figure.`;

@@ -52,6 +52,39 @@ export async function crossref(terms) {
   });
 }
 
+/**
+ * NIST documents named in texts ("FIPS 203, 204, and 205", "SP 800-208", "NIST IR 8547"), the most
+ * often named first, as [series, number].
+ */
+export function nistIds(texts, { max = 4, min = 1 } = {}) {
+  const n = new Map();
+  for (const t of texts) {
+    const here = new Set();
+    for (const m of String(t).matchAll(/\bFIPS(?:\s+PUBS?)?[\s-]*(\d{3}(?:-\d)?(?:\s*(?:,|\/|and|&|,\s*and)\s*(?:FIPS[\s-]*)?\d{3}(?:-\d)?(?!\d))*)/gi)) for (const x of m[1].match(/\d{3}(?:-\d)?/g)) here.add(`FIPS ${x}`);
+    for (const m of String(t).matchAll(/\bSP[\s-]*(800-\d{1,3}[A-Z]?)\b/g)) here.add(`SP ${m[1]}`);
+    for (const m of String(t).matchAll(/\b(?:NIST\s*)?IR[\s-]*(8\d{3})\b/g)) here.add(`IR ${m[1]}`);
+    for (const x of here) n.set(x, (n.get(x) ?? 0) + 1);
+  }
+  return [...n].filter(([, k]) => k >= min).sort((a, b) => b[1] - a[1]).slice(0, max).map(([x]) => x.split(' '));
+}
+
+const MONTH = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** A NIST document's own publication record (title, date, abstract), or null when there is none. */
+export async function nistDocument([series, number]) {
+  return cached(`nist|${series}|${number}`, 7 * 24 * 3600_000, async () => {
+    const r = await getJson('Crossref', `https://api.crossref.org/works/10.6028/NIST.${series}.${number}`, { timeoutMs: 6000, attempts: 1 }).catch((e) => { if (/HTTP 404/.test(e.message)) return null; throw e; });
+    const m = r?.message;
+    if (!m?.title?.[0]) return null;
+    const [y, mo, d] = m.published?.['date-parts']?.[0] ?? [];
+    const on = [d, MONTH[mo ?? 0], y].filter(Boolean).join(' ');
+    const name = `${series === 'IR' ? 'NIST IR' : series === 'SP' ? 'NIST SP' : 'FIPS'} ${number}`;
+    return {
+      title: `${name}: ${clean(m.title[0])}`, year: y ?? null, cites: m['is-referenced-by-count'] ?? 0, doi: m.DOI.toLowerCase(), via: 'Crossref', journal: 'NIST',
+      kind: 'official standard', abstract: `${clean(m.abstract)} ${name} was published by NIST${on ? ` ${d ? 'on' : 'in'} ${on}` : ''}.`.trim(), url: `https://doi.org/${m.DOI}`,
+    };
+  });
+}
+
 const EU = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
 const decode = (x) => String(x ?? '').replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d))).replace(/&quot;/g, '"').replace(/&apos;/g, "'");
 const tag = (x, name) => x.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}>`))?.[1] ?? '';
