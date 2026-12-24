@@ -285,3 +285,9 @@ test('each listed aspect gets a source about the main topic', async () => {
   const out = byAspect([p('Wind power turbine paint', 900), p('Wind power cost trends', 50), p('Wind power safety record', 5), p('Solar cost', 999)], { concepts: [['wind power']], aspects: [['safety'], ['cost']], question: 'wind power?' });
   assert.deepEqual(out.map((x) => x.title), ['Wind power safety record', 'Wind power cost trends']);
 });
+
+test('a paper found in two databases keeps the citation count one of them gives', () => {
+  const row = (title, doi, cites, url) => ({ title, doi, cites, url, year: 2020, kind: 'study', abstract: `Coffee and mortality.${pad}` });
+  const r = rank([row('Coffee and mortality in adults', '9', 0, 'pubmed'), row('Coffee and mortality in adults', '9', 640, 'epmc'), row('Coffee and mortality in Oslo', '8', 0, 'x')], { concepts: [['coffee'], ['mortality']] });
+  assert.equal(r.length, 2); assert.equal(r[0].cites, 640);
+});

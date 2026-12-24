@@ -48,7 +48,10 @@ export const oneplace = (title, question = '') => { const m = title.match(PLACE)
 
 export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed, question }, now = new Date().getFullYear()) {
   const seen = new Set();
-  const scored = papers
+  // one paper found twice: PubMed gives no citation count, so the copy kept takes the other's
+  const cites = new Map();
+  for (const p of papers) if (p.doi) cites.set(p.doi, Math.max(cites.get(p.doi) ?? 0, p.cites));
+  const scored = papers.map((p) => (p.doi ? { ...p, cites: cites.get(p.doi) } : p))
     .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
     .filter((p) => { const k = words(p.title).join(' '); const dup = seen.has(k) || (p.doi && seen.has(p.doi)); seen.add(k); if (p.doi) seen.add(p.doi); return !dup; })
     // limits the question itself sets on what may be read
@@ -151,6 +154,8 @@ export async function retrieve(ask) {
     get('Europe PMC', async () => (await Promise.all([
       europePmc(`${field(concepts, 'TITLE')} AND ${REVIEWS}${epYears}`),
       europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${field(concepts, 'TITLE_ABS')}${epYears}`),
+      // the reviews the field itself cites most, which a relevance search can miss
+      europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${REVIEWS}${epYears}`, 8, { cited: true }),
     ])).flat()),
   ])).flat();
   let best = rank(pool, ask);
