@@ -7,12 +7,35 @@
 //   LLM_BASE_URL  the API root, default https://api.groq.com/openai/v1
 //   LLM_FALLBACK_MODEL  used while LLM_MODEL is rate-limited (HTTP 429); on Groq the default is
 //                       openai/gpt-oss-20b, which has its own limits. "none" turns it off.
+//   LLM2_API_KEY  a second provider's key: asked when the main model fails or is out of requests,
+//                 before the main provider's smaller models
+//   LLM2_BASE_URL its API root, default Google Gemini's OpenAI-compatible endpoint
+//   LLM2_MODEL    its model ids, comma-separated, tried in turn; default gemini-3.8-flash,gemini-3.5-flash-lite
 
 const env = () => ({
   key: process.env.LLM_API_KEY?.trim(),
   model: process.env.LLM_MODEL?.trim(),
   base: (process.env.LLM_BASE_URL?.trim() || 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
 });
+
+const second = () => {
+  const key = process.env.LLM2_API_KEY?.trim();
+  if (!key) return [];
+  const base = (process.env.LLM2_BASE_URL?.trim() || 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/+$/, '');
+  return (process.env.LLM2_MODEL?.trim() || 'gemini-3.8-flash,gemini-3.5-flash-lite').split(',').map((x) => x.trim()).filter(Boolean).map((model) => ({ key, model, base }));
+};
+
+/** Startup check of the second provider's key: lists its models, which uses no request allowance. */
+export async function checkSecond() {
+  const all = second();
+  const [s] = all;
+  if (!s) return 'second AI provider: not set';
+  const host = new URL(s.base).host;
+  try {
+    const r = await fetch(`${s.base}/models`, { headers: { authorization: `Bearer ${s.key}` }, signal: AbortSignal.timeout(15000) });
+    return `second AI provider: ${host} ${all.map((x) => x.model).join(', ')}, ${r.ok ? 'key accepted' : `key check failed with HTTP ${r.status}`}`;
+  } catch (err) { return `second AI provider: ${host} ${s.model}, not reached (${err.name})`; }
+}
 
 export const llmEnabled = () => Boolean(env().key && env().model);
 let lastModel = null;
@@ -38,22 +61,30 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
   if (!key || !model) throw new Error('LLM not configured');
   const t0 = Date.now();
   const left = () => timeoutMs - (Date.now() - t0);
-  const chain = [model, ...fallbackModels(base, model)];
-  const ready = chain.filter((m) => !skip(m));
+  const main = { key, model, base };
+  const other = second();
+  const chain = [main, ...other, ...fallbackModels(base, model).map((m) => ({ ...main, model: m }))];
+  const ready = chain.filter((p) => !skip(p.model));
   let last = null;
-  for (const m of ready.length ? ready : [model]) {
+  for (const p of ready.length ? ready : [main]) {
+    const m = p.model;
     if (last && left() < 3000) break;
     try {
-      return await complete(m, messages, { timeoutMs: left(), maxTokens });
+      return await complete(p, messages, { timeoutMs: left(), maxTokens });
     } catch (err) {
       last = err;
-      if (m !== ready.at(-1)) console.error(`model ${m} failed, trying the next: ${err.message}`);
+      if (p !== ready.at(-1)) console.error(`model ${m} failed, trying the next: ${err.message}`);
       if (err.missing) { limited.set(m, Date.now() + 6 * 3600_000); continue; }
-      if (!err.retryAfterMs) throw err;
+      if (!err.retryAfterMs) {
+        // the second provider refusing or failing must not stop the models after it; nor the main one's failure the second
+        if (other.includes(p)) { limited.set(m, Date.now() + 10 * 60_000); continue; }
+        if (other.length && p === main) continue;
+        throw err;
+      }
       // a short wait (a per-minute burst): one retry on the same model if time allows
       if (!err.daily && err.retryAfterMs <= 6000 && left() > err.retryAfterMs + 5000) {
         await new Promise((r) => setTimeout(r, err.retryAfterMs));
-        try { return await complete(m, messages, { timeoutMs: left(), maxTokens }); } catch (again) { if (!again.retryAfterMs) throw again; last = again; }
+        try { return await complete(p, messages, { timeoutMs: left(), maxTokens }); } catch (again) { if (!again.retryAfterMs) throw again; last = again; }
       }
       limited.set(m, Date.now() + (err.daily ? 3600_000 : err.retryAfterMs));
     }
@@ -61,25 +92,28 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
   throw last;
 }
 
-async function complete(model, messages, { timeoutMs, maxTokens }) {
-  const { key, base } = env();
+// reasoning models: little hidden reasoning, so the answer comes quickly and is not cut short
+const effort = (model) => (/gpt-oss|gemini/.test(model) ? { reasoning_effort: 'low' } : {});
+
+async function complete({ model, key, base }, messages, { timeoutMs, maxTokens }) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, temperature: 0, max_tokens: maxTokens, ...(/gpt-oss/.test(model) ? { reasoning_effort: 'low' } : {}) }),
+      body: JSON.stringify({ model, messages, temperature: 0, max_tokens: maxTokens, ...effort(model) }),
       signal: ctrl.signal,
     });
     if (!res.ok) {
       // the provider's own reason (which limit, per minute or per day) helps tell a burst from a used-up quota
-      const why = (await res.text().catch(() => '')).replace(/\s+/g, ' ').replace(/(?:sk|gsk)_[A-Za-z0-9]+/g, '[redacted]').slice(0, 220);
+      const full = await res.text().catch(() => '');
+      const why = full.replace(/\s+/g, ' ').replaceAll(key, '[redacted]').replace(/(?:sk|gsk)_[A-Za-z0-9]+/g, '[redacted]').slice(0, 220);
       const err = new Error(`LLM: HTTP ${res.status}${model !== env().model ? ` (${model})` : ''}${why ? `: ${why}` : ''}`);
       // rate-limited: how long to leave this model alone (Retry-After, else a minute)
       if (res.status === 429) err.retryAfterMs = Math.min(15 * 60_000, (Number(res.headers.get('retry-after')) || 60) * 1000);
       // a used-up daily allowance ("requests per day", "tokens per day"): leave the model for an hour
-      if (res.status === 429 && /per day|\bRPD\b|\bTPD\b/i.test(why)) err.daily = true;
+      if (res.status === 429 && /per ?day|\bRPD\b|\bTPD\b/i.test(full)) err.daily = true;
       // a model the provider does not offer: try the next one
       if (res.status === 404 || (res.status === 400 && /model.*(?:not found|does not exist|decommissioned)/i.test(why))) err.missing = true;
       throw err;

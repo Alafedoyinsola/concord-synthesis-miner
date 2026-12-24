@@ -196,3 +196,34 @@ test('the most cited paper on the main concept keeps a place among the sources',
   const got = rank([...rows, p('Test-Time Compute Beats Parameters', 99, 3000)], { concepts: [['test-time compute'], ['chain-of-thought'], ['reasoning']], recent: false });
   assert.ok(got.slice(0, 3).some((x) => x.cites === 3000));
 });
+
+test('the second provider answers when the main model is out of requests, and its failure is survived', async () => {
+  Object.assign(process.env, { LLM_API_KEY: 'k-one', LLM_MODEL: 'main-x', LLM_BASE_URL: 'https://api.groq.com/openai/v1', LLM2_API_KEY: 'k-two', LLM2_MODEL: 'second-x,second-y' });
+  const asked = []; let secondStatus = 200;
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url, o) => {
+    if (String(url).endsWith('/models')) return new Response('{}', { status: secondStatus });
+    const { model } = JSON.parse(o.body);
+    asked.push([new URL(url).host, model, o.headers.authorization]);
+    if (model === 'main-x') return new Response('requests per day (RPD): Limit 100', { status: 429 });
+    if (secondStatus === 429 && model === 'second-x') return new Response(`${'x'.repeat(400)} GenerateRequestsPerDayPerProjectPerModel-FreeTier`, { status: 429 });
+    if (/^second/.test(model) && secondStatus === 401) return new Response('bad key k-two', { status: 401 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: `from ${model}` } }] }));
+  };
+  try {
+    const { chat, checkSecond } = await import('../src/llm.js');
+    assert.equal(await chat([{ role: 'user', content: 'x' }]), 'from second-x');
+    assert.deepEqual(asked, [['api.groq.com', 'main-x', 'Bearer k-one'], ['generativelanguage.googleapis.com', 'second-x', 'Bearer k-two']]);
+    assert.match(await checkSecond(), /key accepted/);
+    // Gemini names the daily quota late in a long reply; its next model has a quota of its own
+    secondStatus = 429;
+    assert.equal(await chat([{ role: 'user', content: 'z' }]), 'from second-y');
+    secondStatus = 401;
+    assert.match(await chat([{ role: 'user', content: 'y' }]), /^from (?:openai|llama)/);
+    const said = await checkSecond();
+    assert.match(said, /HTTP 401/); assert.ok(!said.includes('k-two'));
+  } finally {
+    globalThis.fetch = real;
+    for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM2_MODEL']) delete process.env[k];
+  }
+});

@@ -30,6 +30,7 @@ curl "http://localhost:8788/synthesis?question=Does+coffee+affect+longevity"
 | `LLM_API_KEY`, `LLM_MODEL` | Optional OpenAI-compatible model. Without them, conclusions are quoted. |
 | `KEEP_WARM` | On Render, the service pings itself every 10 minutes so it does not sleep. `0` turns this off. |
 | `LLM_BASE_URL` | Default `https://api.groq.com/openai/v1` |
+| `LLM2_API_KEY` | Optional second provider, asked when the main model fails or is out of requests. Default Google Gemini (`gemini-3.8-flash`, then `gemini-3.5-flash-lite`); change with `LLM2_BASE_URL` and `LLM2_MODEL`. |
 
 ## Errors
 
