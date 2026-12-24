@@ -260,3 +260,10 @@ test('a figure from the question passes the check, and a lost opening sentence i
   const c = checkDraft(d, papers, 'studies since 2022?');
   assert.deepEqual([c.kept, c.dropped.length, c.lostOpening], [1, 1, false]);
 });
+
+test('an abbreviation or an open bracket does not end a sentence', async () => {
+  const { sentences } = await import('../src/synthesis.js');
+  assert.deepEqual(sentences('Accuracy differed (99.8 % vs. 96.4 % overall) [1]. Smith et al. 2024 agreed [2]. The end [3].'), ['Accuracy differed (99.8 % vs. 96.4 % overall) [1].', 'Smith et al. 2024 agreed [2].', 'The end [3].']);
+  assert.deepEqual(sentences('It was seen (A. 5 cases) [1]. Next [2].'), ['It was seen (A. 5 cases) [1].', 'Next [2].']);
+  assert.deepEqual(sentences('There is no. 4 results [1].').length, 1);
+});
