@@ -39,6 +39,9 @@ export function keySentence(p, concepts = []) {
 const NUM = /\d+(?:[.,·]\d+)*/g;
 const nums = (s) => (String(s).replace(/(\d)[·](\d)/g, '$1.$2').replace(/(\d),(?=\d{3}\b)/g, '$1').match(NUM) ?? []).map((n) => String(Number(n.replace(',', '.'))));
 
+// a source may space its thousands ("20 241 patients"): its figures count joined as well as apart
+const stated = (s) => new Set([...nums(s), ...nums(String(s).replace(/(?<!\d)(\d{1,3})((?:[ \u00a0\u2009\u202f]\d{3})+)(?!\d)/g, (_, a, b) => a + b.replace(/\D/g, '')))]);
+
 /** Models vary in brackets, dashes, spaces and where the citation goes; make them uniform before checking. */
 export const tidy = (d) => String(d)
   .replace(/【\s*(\d+)[^】]*】/g, '[$1]').replace(/[\u2010\u2011\u2212]/g, '-').replace(/(\d)[\u00a0\u2009\u202f](?=\d{3}(?!\d))/g, '$1').replace(/[\u00a0\u2009\u202f]/g, ' ')
@@ -57,7 +60,7 @@ export function checkDraft(draft, papers, question = '') {
       const cites = [...s.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).flatMap((x) => { const [a, b] = x.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: Math.max(0, Math.min(b - a + 1, 20)) }, (_, i) => a + i) : [a]; }));
       const body = s.replace(/\[[\d\s,–-]+\]/g, ' ');
       const ok = cites.length > 0 && cites.every((c) => papers[c - 1])
-        && nums(body).every((n) => asked.includes(n) || cites.some((c) => { const p = papers[c - 1]; return nums(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).includes(n); }));
+        && nums(body).every((n) => asked.includes(n) || cites.some((c) => { const p = papers[c - 1]; return stated(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).has(n); }));
       if (!ok && !kept.length && !line.length && !dropped.length) lostOpening = true;
       (ok ? line : dropped).push(s);
     }

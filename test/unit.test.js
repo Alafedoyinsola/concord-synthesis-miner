@@ -344,3 +344,10 @@ test('drug classes named in full are one concept, with their short names', () =>
   assert.ok(a.concepts[0].includes('sglt2 inhibitors'));
   assert.equal(readQuestion('Do SGLT2 inhibitors protect the kidneys?').terms[0], 'sglt2 inhibitors');
 });
+
+test('a figure whose source spaces its thousands is recognised', () => {
+  const p = [{ title: 'T', year: 2021, cites: 0, abstract: 'We pooled 15 trials with 20 241 patients (HR 0·86).' }];
+  assert.equal(checkDraft('Across 15 trials, 20241 patients had HR 0.86 [1].', p).kept, 1);
+  assert.equal(checkDraft('Across 15 trials, 20,241 patients had HR 0.86 [1].', p).kept, 1);
+  assert.equal(checkDraft('Across 15 trials, 20341 patients had HR 0.86 [1].', p).kept, 0);
+});

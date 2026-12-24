@@ -10,7 +10,7 @@
 //   LLM2_API_KEY  a second provider's key: asked when the main model fails or is out of requests,
 //                 before the main provider's smaller models
 //   LLM2_BASE_URL its API root, default Google Gemini's OpenAI-compatible endpoint
-//   LLM2_MODEL    its model ids, comma-separated, tried in turn; default gemini-3.8-flash,gemini-3.5-flash-lite
+//   LLM2_MODEL    its model ids, comma-separated, tried in turn; default gemini-3.5-flash-lite,gemini-3.8-flash
 
 const env = () => ({
   key: process.env.LLM_API_KEY?.trim(),
@@ -22,7 +22,7 @@ const second = () => {
   const key = process.env.LLM2_API_KEY?.trim();
   if (!key) return [];
   const base = (process.env.LLM2_BASE_URL?.trim() || 'https://generativelanguage.googleapis.com/v1beta/openai').replace(/\/+$/, '');
-  return (process.env.LLM2_MODEL?.trim() || 'gemini-3.8-flash,gemini-3.5-flash-lite').split(',').map((x) => x.trim()).filter(Boolean).map((model) => ({ key, model, base }));
+  return (process.env.LLM2_MODEL?.trim() || 'gemini-3.5-flash-lite,gemini-3.8-flash').split(',').map((x) => x.trim()).filter(Boolean).map((model) => ({ key, model, base }));
 };
 
 /** Startup check of the second provider's key: lists its models, which uses no request allowance. */
