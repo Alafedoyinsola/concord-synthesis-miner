@@ -72,7 +72,7 @@ const MONTH = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July
 /** A NIST document's own publication record (title, date, abstract), or null when there is none. */
 export async function nistDocument([series, number]) {
   return cached(`nist|${series}|${number}`, 7 * 24 * 3600_000, async () => {
-    const r = await getJson('Crossref', `https://api.crossref.org/works/10.6028/NIST.${series}.${number}`, { timeoutMs: 6000, attempts: 1 }).catch((e) => { if (/HTTP 404/.test(e.message)) return null; throw e; });
+    const r = await getJson('Crossref', `https://api.crossref.org/works/10.6028/NIST.${series}.${number}`, { timeoutMs: 6000, attempts: 2, gapMs: 600 }).catch((e) => { if (/HTTP 404/.test(e.message)) return null; throw e; });
     const m = r?.message;
     if (!m?.title?.[0]) return null;
     const [y, mo, d] = m.published?.['date-parts']?.[0] ?? [];
