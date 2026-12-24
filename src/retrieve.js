@@ -1,7 +1,7 @@
 // Chooses which studies to read: on topic first, then stronger designs, then citations and recency.
 import { UpstreamError } from './http.js';
 import { stem, words } from './question.js';
-import { arxiv, crossref, europePmc, nistDocument, nistIds, openAlex, pubMed } from './sources/papers.js';
+import { arxiv, crossref, europePmc, nistDocument, nistIds, openAlex, publicationDetails, pubMed } from './sources/papers.js';
 
 const DESIGN = { 'systematic review or meta-analysis': 3, 'randomised trial': 2, review: 1.5, study: 1, preprint: 0.5 };
 export const MAX_SOURCES = 7;
@@ -35,11 +35,13 @@ export function asExposure(title, topic) {
 // a title about causes: preferred when the question asks what drives something
 const CAUSE_TITLE = /\b(?:drivers?|driving|causes?|causal|determinants?|attribut\w*|contribut\w*|sources?|anthropogenic|emissions?|forcing|mechanisms?|factors?)\b/i;
 
-export function rank(papers, { concepts, recent, causeOf }, now = new Date().getFullYear()) {
+export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed }, now = new Date().getFullYear()) {
   const seen = new Set();
   const scored = papers
     .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
     .filter((p) => { const k = words(p.title).join(' '); const dup = seen.has(k) || (p.doi && seen.has(p.doi)); seen.add(k); if (p.doi) seen.add(p.doi); return !dup; })
+    // limits the question itself sets on what may be read
+    .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || p.kind !== 'preprint'))
     // "what drives X": a paper on what X drives answers another question
     .filter((p) => !causeOf || !asExposure(p.title, concepts.flat()))
     .map((p) => {
@@ -89,8 +91,18 @@ export function mainWordings(concept) {
 const rest = new Map();
 const resting = (name) => (rest.get(name) ?? 0) > Date.now();
 
+/** Fills in venues and citation counts when the question asks for them; without a reply they stay unstated. */
+async function withDetails(papers, wanted) {
+  if (!wanted) return papers;
+  const more = await publicationDetails(papers.map((p) => p.doi).filter(Boolean)).catch((e) => { console.error(`publication details failed: ${e.message}`); return new Map(); });
+  // PubMed and arXiv give no count at all: their 0 means unknown
+  return papers.map((p) => { const d = more.get(p.doi); return { ...p, journal: p.journal ?? d?.journal ?? null, cites: d?.cites ?? p.cites, citesKnown: d?.cites != null || !['PubMed', 'arXiv'].includes(p.via) }; });
+}
+
 export async function retrieve(ask) {
-  const { terms, concepts } = ask;
+  const { terms, concepts, from = null, to = null } = ask;
+  const epYears = from ? ` AND PUB_YEAR:[${from} TO ${to ?? 3000}]` : '';
+  const pmYears = from ? ` AND ${from}:${to ?? 3000}[dp]` : '';
   const failed = [];
   const read = [];
   const get = async (name, run) => {
@@ -106,24 +118,24 @@ export async function retrieve(ask) {
     }
   };
   const pool = (await Promise.all([
-    get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}`])),
+    get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])${pmYears}`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}${pmYears}`])),
     get('Europe PMC', async () => (await Promise.all([
-      europePmc(`${field(concepts, 'TITLE')} AND ${REVIEWS}`),
-      europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${field(concepts, 'TITLE_ABS')}`),
+      europePmc(`${field(concepts, 'TITLE')} AND ${REVIEWS}${epYears}`),
+      europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${field(concepts, 'TITLE_ABS')}${epYears}`),
     ])).flat()),
   ])).flat();
   let best = rank(pool, ask);
   // few well-matched reviews usually means the subject is outside life science
   if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6).length < 4) {
-    const wide = await Promise.all([get('OpenAlex', () => openAlex(terms)), get('Crossref', () => crossref(terms)), get('arXiv', () => arxiv(terms)),
+    const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
       // the main concept alone: all terms at once can miss the central paper on it
-      ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t]))) : [])]);
+      ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : [])]);
     pool.push(...wide.flat());
     best = rank(pool, ask);
     // still thin: search again on the two most specific concepts only, and rank on those
     if (best.length < 3 && concepts.length > 2) {
       const two = terms.slice(0, 2);
-      const more = await Promise.all([get('OpenAlex', () => openAlex(two)), get('Crossref', () => crossref(two)), get('arXiv', () => arxiv(two))]);
+      const more = await Promise.all([get('OpenAlex', () => openAlex(two, from)), get('Crossref', () => crossref(two, from)), get('arXiv', () => arxiv(two))]);
       pool.push(...more.flat());
       const again = rank(pool, { ...ask, concepts: concepts.slice(0, 2) });
       if (again.length > best.length) best = again;
@@ -137,5 +149,10 @@ export async function retrieve(ask) {
     const docs = (await Promise.all(ids.map((id) => nistDocument(id).catch(() => null)))).filter(Boolean);
     best = [...docs, ...best.filter((p) => !docs.some((d) => d.doi === p.doi))];
   }
-  return { papers: best.slice(0, MAX_SOURCES), read, failed };
+  // "the latest findings": work of the past five years first, when there is enough of it
+  if (ask.latest && !from) {
+    const fresh = best.filter((p) => p.year >= new Date().getFullYear() - 5);
+    if (fresh.length >= 5) best = [...fresh, ...best.filter((p) => !fresh.includes(p))];
+  }
+  return { papers: await withDetails(best.slice(0, MAX_SOURCES), ask.details), read, failed };
 }

@@ -1,6 +1,9 @@
 // Turns a request ("Summarize what the latest studies say about X across multiple sources") into the
 // words worth searching for, and notes whether it asks for recent work.
 const BOILER = [
+  /\b(?:(?:published|since|after)\s+)+(?:19|20)\d\d\b|\bleading\s+(?=(?:peer|scientific|published|stud|research|papers))/gi,
+  // what to list for each study, not what the studies are about
+  /\b(?:citing|including|include|listing|list|with|give|giving|cite)\b[^.?;]*\b(?:dois?|citation counts?|venues?|publication years?)\b[^.?;]*/gi,
   /\b(?:the\s+)?(?:main\s+|key\s+)?(?:arguments?|case|points?)\s+(?:for\s+and\s+against|for\s+or\s+against|for|against)\b/gi,
   /\b(?:pros\s+and\s+cons|advantages\s+and\s+disadvantages|benefits\s+and\s+drawbacks|strengths\s+and\s+weaknesses|costs\s+and\s+benefits)\b(?:\s+of)?/gi,
   /\b(?:considering|taking into account|with regard to|in terms of|in the next \d+ years|over the next \d+ years|implementing|adopting)\b/gi,
@@ -40,6 +43,20 @@ const PHRASES = [...SAME.flat().filter((x) => x.includes(' ')), 'minimum wage', 
 
 const groupOf = (term) => { const g = SAME.find((x) => x.some((y) => y === term || stem(y) === stem(term))); return g ? [term, ...g.filter((y) => y !== term)] : [term]; };
 
+const STUDIES = '(?:published|publications?|stud(?:y|ies)|research|papers?|literature|articles?|evidence|reviews?|trials?|work)';
+/** The publication years a question limits its studies to: "studies published since 2022" -> { from: 2022 }. */
+export function yearLimits(q, now = new Date().getFullYear()) {
+  const near = (re) => q.match(new RegExp(`\\b${STUDIES}\\b[^.?;]{0,60}?\\b${re}`, 'i')) ?? null;
+  const ok = (y) => y >= 1990 && y <= now;
+  let m = near('(?:between|from)\\s+((?:19|20)\\d\\d)\\s*(?:and|to|-|–|until|through)\\s*((?:19|20)\\d\\d)\\b');
+  if (m && ok(+m[1]) && +m[2] >= +m[1]) return { from: +m[1], to: +m[2] };
+  m = near('(since|after|from)\\s+(?:[a-z]+\\s+)?((?:19|20)\\d\\d)\\b');
+  if (m && ok(+m[2])) return { from: +m[2] + (/after/i.test(m[1]) && +m[2] < now ? 1 : 0), to: null };
+  m = near('(?:last|past)\\s+(\\d{1,2}|two|three|five|ten)\\s+years\\b');
+  if (m) return { from: now - (Number(m[1]) || { two: 2, three: 3, five: 5, ten: 10 }[m[1].toLowerCase()]), to: null };
+  return { from: null, to: null };
+}
+
 export function readQuestion(question) {
   const q = String(question).replace(/\s+/g, ' ').trim();
   let t = ` ${q.toLowerCase()} `;
@@ -62,5 +79,7 @@ export function readQuestion(question) {
   // two words of one group ("remote work" and "telework") are one concept
   const concepts = [];
   for (const w of terms) if (!concepts.some((c) => c.includes(w))) concepts.push(groupOf(w));
-  return { question: q, terms: concepts.map((c) => c[0]), concepts, noTopic: terms.every((w) => WEAK.has(w) || GENERIC.has(w)), causeOf: CAUSE_Q.test(q), recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
+  return { question: q, terms: concepts.map((c) => c[0]), concepts, noTopic: terms.every((w) => WEAK.has(w) || GENERIC.has(w)), causeOf: CAUSE_Q.test(q),
+    ...yearLimits(q), peerReviewed: /\bpeer[- ]reviewed\b/i.test(q), latest: /\b(?:latest|newest|most recent|recent)\b/i.test(q),
+    details: /\b(?:dois?|citation counts?|times cited|number of citations|venues?)\b/i.test(q), recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
 }

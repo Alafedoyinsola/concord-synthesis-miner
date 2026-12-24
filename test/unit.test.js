@@ -235,3 +235,19 @@ test('NIST documents are recognised by number, and make the answer on them certa
   assert.deepEqual(nistIds(['nothing here, 203 people']), []);
   assert.match(withCertainty('A [1].', [{ kind: 'official standard' }, { kind: 'study' }]), /high on what the standards are.*1 other source/);
 });
+
+test('limits a question sets on years, peer review and reference details are kept', async () => {
+  const { readQuestion, yearLimits } = await import('../src/question.js');
+  const { rank } = await import('../src/retrieve.js');
+  const { details } = await import('../src/synthesis.js');
+  const q = readQuestion('Synthesize peer-reviewed studies published since 2021 on bridge corrosion sensors, citing exact DOIs, venues and citation counts.');
+  assert.deepEqual([q.from, q.to, q.peerReviewed, q.details], [2021, null, true, true]);
+  assert.ok(!q.terms.some((t) => /doi|venue|citation/.test(t)), q.terms.join());
+  assert.deepEqual(yearLimits('research from 2018 to 2020 on sleep'), { from: 2018, to: 2020 });
+  assert.deepEqual(yearLimits('papers from the past five years on sleep', 2026), { from: 2021, to: null });
+  assert.deepEqual(yearLimits('How has sea level changed since 2005?'), { from: null, to: null });
+  const p = (title, year, kind) => ({ title, year, kind, cites: 1, abstract: `${title} `.repeat(12) });
+  const got = rank([p('Bridge corrosion sensors A', 2019, 'study'), p('Bridge corrosion sensors B', 2023, 'preprint'), p('Bridge corrosion sensors C', 2023, 'study')], { concepts: [['bridge'], ['corrosion']], from: 2021, peerReviewed: true });
+  assert.deepEqual(got.map((x) => x.title), ['Bridge corrosion sensors C']);
+  assert.equal(details({ journal: 'Wear', doi: '10.1/x', cites: 0, citesKnown: false }), 'Venue: Wear. DOI: https://doi.org/10.1/x. Cited by: not known.');
+});
