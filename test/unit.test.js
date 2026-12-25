@@ -430,3 +430,18 @@ test('"leading studies" puts the field\'s most cited papers first', () => {
   const q = readQuestion('Synthesize leading peer-reviewed studies on garnet conductivity');
   assert.equal(q.leading, true); assert.equal(rank(ps, { ...q, concepts: [['garnet'], ['conductivity']] })[0].cites, 900);
 });
+
+test('a list of titles with DOI links is totalled, and off-topic hits are named', async () => {
+  const q = 'Synthesize these 2 OpenAlex hits for "sodium ion battery cathode": "Commentary: The Widget Project" (2013, APL Materials, 1,500 cites, https://doi.org/10.1063/1.111); "Sodium-ion batteries: cathode review" (2017, Chem Rev, 500 cites, https://doi.org/10.1039/c6x). Give total citations, open-access count, anchor paper, and topical relevance caveats.';
+  const l = hitList(q);
+  assert.deepEqual(l.map((x) => [x.kind, x.id, x.year, x.cites]), [['DOI', '10.1063/1.111', 2013, 1500], ['DOI', '10.1039/c6x', 2017, 500]]);
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ results: [
+    { doi: 'https://doi.org/10.1063/1.111', title: 'Commentary: The Widget Project', publication_year: 2013, cited_by_count: 1500, open_access: { is_oa: true }, abstract_inverted_index: { Widgets: [0] } },
+    { doi: 'https://doi.org/10.1039/c6x', title: 'Sodium-ion batteries: cathode review', publication_year: 2017, cited_by_count: 500, open_access: { is_oa: false }, abstract_inverted_index: { Cathodes: [0] } }] }));
+  try {
+    const a = (await answerHits(q, l)).answer;
+    assert.match(a, /total 2,000 citations/); assert.match(a, /1 of 2 is open access/); assert.match(a, /"Commentary: The Widget Project" does not mention/);
+    assert.doesNotMatch(a, /cathode review" does not mention/); assert.match(a, /from OpenAlex/);
+  } finally { globalThis.fetch = real; }
+});

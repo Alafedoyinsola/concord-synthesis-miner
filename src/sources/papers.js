@@ -43,6 +43,15 @@ export async function openAlex(terms, from = null, { cited = false } = {}) {
   });
 }
 
+/** OpenAlex's records for a list of DOIs, open access and abstract included. */
+export async function openAlexByDoi(dois) {
+  if (!dois.length) return [];
+  return cached(`oaw|${dois.join('|')}`, 12 * 3600_000, async () => {
+    const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=50&select=doi,title,publication_year,cited_by_count,open_access,abstract_inverted_index,primary_location&filter=doi:${dois.map(encodeURIComponent).join('|')}${OPENALEX_KEY ? `&api_key=${encodeURIComponent(OPENALEX_KEY)}` : ''}`, { timeoutMs: 6000, attempts: 2 });
+    return (r.results ?? []).filter((a) => a.doi).map((a) => ({ doi: a.doi.replace('https://doi.org/', '').toLowerCase(), title: clean(a.title), year: a.publication_year ?? null, cites: a.cited_by_count ?? null, oa: a.open_access?.is_oa ?? null, abstract: clean(unInvert(a.abstract_inverted_index)), journal: clean(a.primary_location?.source?.display_name) || null }));
+  });
+}
+
 /** Venue and citation count by DOI, for papers whose own database does not give them. */
 export async function publicationDetails(dois) {
   if (!dois.length) return new Map();
