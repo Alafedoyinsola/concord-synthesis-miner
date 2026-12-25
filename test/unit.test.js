@@ -471,3 +471,21 @@ test('economy questions: the country is a preference, and medical staffing revie
   ], wide, 2026);
   assert.equal(out[0].doi, 'c');
 });
+
+test('when few requests are left today, small jobs spare the main model and answers still get it', async () => {
+  const { chat } = await import('../src/llm.js');
+  const env = { ...process.env }; const real = globalThis.fetch;
+  Object.assign(process.env, { LLM_API_KEY: 'k', LLM_MODEL: 'spare/main', LLM_BASE_URL: 'https://api.groq.com/openai/v1' });
+  delete process.env.LLM2_API_KEY; process.env.LLM_FALLBACK_MODEL = 'spare/small'; // other tests leave the usual one resting
+  const asked = [];
+  let left = '80';
+  globalThis.fetch = async (_, o) => { asked.push(JSON.parse(o.body).model); return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { headers: { 'x-ratelimit-remaining-requests': left } }); };
+  try {
+    await chat([], { light: true });
+    left = '12';
+    await chat([], { light: true });
+    await chat([], { light: true });
+    await chat([]);
+    assert.deepEqual(asked, ['spare/main', 'spare/main', 'spare/small', 'spare/main']);
+  } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM_FALLBACK_MODEL']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; } }
+});

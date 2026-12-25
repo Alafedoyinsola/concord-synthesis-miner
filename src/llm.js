@@ -52,11 +52,15 @@ const fallbackModels = (base, model) => {
 };
 // model -> time until which it answered HTTP 429 (or does not exist), so later calls skip it
 const limited = new Map();
+// model -> requests left today, as Groq reports with each reply; when few are left, small jobs
+// (light: true) go to the other models first and the main one is kept for writing answers
+const remaining = new Map();
+const LOW = 40;
 const skip = (m) => (limited.get(m) ?? 0) > Date.now();
 
 /** One chat completion; returns the reply text. Throws on any failure (the caller falls back). */
 // maxTokens is generous: on reasoning models (gpt-oss, qwen3) hidden reasoning counts against it
-export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {}) {
+export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000, light = false } = {}) {
   const { key, model, base } = env();
   if (!key || !model) throw new Error('LLM not configured');
   const t0 = Date.now();
@@ -65,13 +69,19 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
   const other = second();
   const chain = [main, ...other, ...fallbackModels(base, model).map((m) => ({ ...main, model: m }))];
   const ready = chain.filter((p) => !skip(p.model));
+  if (light && ready.length > 1 && ready[0] === main && (remaining.get(model) ?? Infinity) < LOW) {
+    // Groq's own smaller model is the quickest stand-in
+    ready.push(ready.shift());
+    const quick = ready.findIndex((p) => p.key === key && p.base === base && p.model !== model);
+    if (quick > 0) ready.unshift(...ready.splice(quick, 1));
+  }
   let last = null;
   for (const p of ready.length ? ready : [main]) {
     const m = p.model;
     if (last && left() < 3000) break;
     try {
       // a model that hangs may use half the time left, so that the next one still gets its turn
-      return await complete(p, messages, { timeoutMs: p === (ready.at(-1) ?? main) ? left() : Math.min(left(), other.includes(p) ? 7000 : Infinity, Math.max(4000, left() / 2)), maxTokens });
+      return await complete(p, messages, { timeoutMs: p === (ready.at(-1) ?? main) ? left() : Math.min(left(), other.includes(p) ? 10_000 : Infinity, Math.max(4000, left() / 2)), maxTokens });
     } catch (err) {
       last = err;
       if (p !== ready.at(-1)) console.error(`model ${m} failed, trying the next: ${err.message}`);
@@ -79,8 +89,8 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000 } = {
       if (err.missing) { limited.set(m, Date.now() + 6 * 3600_000); continue; }
       if (!err.retryAfterMs) {
         // the second provider refusing or failing must not stop the models after it; nor the main one's failure the second
-        if (other.includes(p)) { limited.set(m, Date.now() + 10 * 60_000); continue; }
-        if (other.length && p === main) continue;
+        if (other.includes(p)) { limited.set(m, Date.now() + (/timed out|HTTP 503/.test(err.message) ? 2 : 10) * 60_000); continue; } // busy passes sooner than refused
+        if ((other.length || light) && p !== ready.at(-1)) continue;
         throw err;
       }
       // a short wait (a per-minute burst): one retry on the same model if time allows
@@ -111,6 +121,8 @@ async function complete({ model, key, base }, messages, { timeoutMs, maxTokens }
       body: JSON.stringify({ model, messages, temperature: 0, max_tokens: room(model, maxTokens), ...effort(model) }),
       signal: ctrl.signal,
     });
+    const left = res.headers?.get?.('x-ratelimit-remaining-requests');
+    if (left != null && left !== '' && Number.isFinite(Number(left))) remaining.set(model, Number(left));
     if (!res.ok) {
       // the provider's own reason (which limit, per minute or per day) helps tell a burst from a used-up quota
       const full = await res.text().catch(() => '');
