@@ -102,5 +102,5 @@ export function readQuestion(question) {
   for (const w of terms) if (!concepts.some((c) => c.includes(w))) concepts.push(groupOf(w));
   return { question: q, terms: concepts.map((c) => c[0]), concepts, noTopic: terms.every((w) => WEAK.has(w) || GENERIC.has(w)), causeOf: CAUSE_Q.test(q),
     ...yearLimits(q), peerReviewed: /\bpeer[- ]reviewed\b/i.test(q), latest: /\b(?:latest|newest|most recent|recent)\b/i.test(q),
-    details: /\b(?:dois?|citation counts?|times cited|number of citations|venues?)\b/i.test(q), recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
+    details: /\b(?:dois?|citation counts?|times cited|number of citations|venues?)\b/i.test(q), leading: /\b(?:leading|landmark|seminal|influential|(?:most|highly)[- ]cited|top[- ]cited)\b/i.test(q), recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
 }

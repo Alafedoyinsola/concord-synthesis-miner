@@ -57,7 +57,7 @@ const PLACE = new RegExp(`\\b(?:${COUNTRIES.map((n) => n.replace(/[.*+?^${}()|[\
 /** A study of one country or case, by its title, that the question did not ask about. */
 export const oneplace = (title, question = '') => { const m = title.match(PLACE)?.[0]; return m ? !question.toLowerCase().includes(m.toLowerCase()) : /\bcase stud(?:y|ies) (?:of|in|from)\b|:\s*(?:the|a) case of\b/i.test(title) && !/\bcase stud/i.test(question); };
 
-export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed, question }, now = new Date().getFullYear()) {
+export function rank(papers, { concepts, recent, leading, causeOf, from, to, peerReviewed, question }, now = new Date().getFullYear()) {
   const seen = new Set();
   const effectAsked = question && EFFECT_Q.test(question) && !METHOD_Q.test(question);
   // one paper found twice: PubMed gives no citation count, so the copy kept takes the other's
@@ -67,7 +67,7 @@ export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed
     .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
     .filter((p) => { const k = words(p.title).join(' '); const dup = seen.has(k) || (p.doi && seen.has(p.doi)); seen.add(k); if (p.doi) seen.add(p.doi); return !dup; })
     // limits the question itself sets on what may be read
-    .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || (p.kind !== 'preprint' && !p.repository)))
+    .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || (p.kind !== 'preprint' && !p.repository && !/\bmeeting abstracts\b/i.test(p.journal ?? ''))))
     // "what drives X": a paper on what X drives answers another question
     .filter((p) => !causeOf || !asExposure(p.title, concepts.flat()))
     .map((p) => {
@@ -75,6 +75,7 @@ export function rank(papers, { concepts, recent, causeOf, from, to, peerReviewed
       const inAll = coverage(concepts, `${p.title} ${p.abstract}`);
       const age = p.year ? Math.max(0, now - p.year) : 15;
       const score = inTitle * 7 + inAll * 5 + (DESIGN[p.kind] ?? 1) * 0.9 + Math.min(2.4, Math.log10(1 + p.cites) * 0.8) - Math.min(recent ? 4 : 2, age * (recent ? 0.35 : 0.12))
+        + (leading ? Math.log10(1 + p.cites) * 1.5 : 0) // the leading studies are the ones the field cites
         + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0) - (question && oneplace(p.title, question) ? 3 : 0) - (effectAsked && asMeasured(p.title, concepts) ? 5 : 0);
       return { ...p, inTitle, inAll, score };
     })
@@ -234,6 +235,7 @@ export async function retrieve(ask) {
   // few well-matched reviews usually means the subject is outside life science
   if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
+      ...(ask.leading ? [get('OpenAlex', () => openAlex(terms, from, { cited: true }))] : []),
       // the main concept alone: all terms at once can miss the central paper on it
       ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : []),
       // and with each other part of the question on its own

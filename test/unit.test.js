@@ -415,3 +415,18 @@ test('a list of papers in the question is totalled, not searched for', async () 
     assert.match(a, /PMID 2345678 "Iron for anaemia" does not mention/); assert.doesNotMatch(a, /PMID 1234567 "Zinc for colds" does not mention/);
   } finally { globalThis.fetch = real; }
 });
+
+test('figures stated early in an unlabelled abstract reach the draft', async () => {
+  const { findings } = await import('../src/synthesis.js');
+  const filler = 'This sentence only sets the scene and says nothing measured at all about anything. ';
+  const abstract = `${filler.repeat(16)}The pellet reached an ionic conductivity of 1.04 mS/cm at 25 °C. ${filler.repeat(4)}It is promising.`;
+  assert.match(findings({ abstract }), /1\.04 mS\/cm/); assert.ok(findings({ abstract }).length <= 1301);
+  assert.equal(findings({ abstract: 'Short. All of it 5 mS.' }), 'Short. All of it 5 mS.');
+});
+
+test('"leading studies" puts the field\'s most cited papers first', () => {
+  const p = (title, cites) => ({ title, cites, year: 2023, kind: 'study', abstract: `${title} `.repeat(12), url: title });
+  const ps = [p('Garnet conductivity one', 1), p('Garnet conductivity two', 900)];
+  const q = readQuestion('Synthesize leading peer-reviewed studies on garnet conductivity');
+  assert.equal(q.leading, true); assert.equal(rank(ps, { ...q, concepts: [['garnet'], ['conductivity']] })[0].cites, 900);
+});
