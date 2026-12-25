@@ -489,3 +489,13 @@ test('when few requests are left today, small jobs spare the main model and answ
     assert.deepEqual(asked, ['spare/main', 'spare/main', 'spare/small', 'spare/main']);
   } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM2_API_KEY', 'LLM_FALLBACK_MODEL']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; } }
 });
+
+test('a ratio whose interval includes 1 is marked as not significant, others are left alone', async () => {
+  const { markInsignificant } = await import('../src/synthesis.js');
+  assert.equal(markInsignificant('Risk rose, with a pooled relative risk of 1.09 (95 % CI 0.93\u20131.29) near plants [1]. Work raised it (OR = 1.75; 95 % CI 1.17\u20132.64) [2].'),
+    'Risk rose, with a pooled relative risk of 1.09 (95 % CI 0.93\u20131.29, not statistically significant) near plants [1]. Work raised it (OR = 1.75; 95 % CI 1.17\u20132.64) [2].');
+  const said = 'The change was not significant (RR = 1.29; 95% CI 0.77-2.16) [1].';
+  assert.equal(markInsignificant(said), said);
+  const weight = 'Weight fell by 3.59 kg (95% CI -4.59 to -2.59) [1].';
+  assert.equal(markInsignificant(weight), weight);
+});

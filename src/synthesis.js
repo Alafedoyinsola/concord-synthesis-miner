@@ -118,6 +118,11 @@ export function planConcepts(out) {
 export const withoutInference = (text) => String(text).replace(/,?\s*(?:thereby |thus |which )?(?:implying|implies)\b[^.;\[\]]*?(?=\s*(?:\[\d|[.;]\s|[.;]?$))/gim, '');
 
 // words that say how something did, not what it was: every field's titles use them
+const RATIO_CI = /\b(?:RR|OR|HR|SIR|SMR|IRR|relative risks?|(?:hazard|odds|risk|rate|incidence|mortality) ratios?)\b[^()\[\];]{0,30}?\d\.\d+\s*[(;,]\s*95\s?%\s*(?:CI|confidence interval)s?\s*[:=,]?\s*(\d+\.\d+)\s*(?:[-\u2013]|to|,)\s*(\d+\.\d+)/gi;
+/** A ratio whose 95% interval includes 1 is marked as not significant where its sentence does not say so. */
+export const markInsignificant = (text) => String(text).split(/(?<=[.!?])\s+(?=[A-Z])/).map((s) => (/non-?significant|not (?:statistically )?significant|insignificant|no (?:statistically )?significant|not reach/i.test(s) ? s
+  : s.replace(RATIO_CI, (m, lo, hi) => (Number(lo) < 1 && Number(hi) > 1 ? `${m}, not statistically significant` : m)))).join(' ');
+
 const BROAD = new Set('performance efficiency effectiveness efficacy output outputs outcome outcomes productivity quality success results result impact impacts effect effects influence role use usage adoption implementation application applications work workplace job jobs development improvement innovation'.split(' '));
 /**
  * A concept named by a phrase ("workplace productivity") loses its broad one-word synonyms
@@ -160,7 +165,7 @@ export function withCertainty(body, used) {
   if (official) return `${body} How certain: high on what the standards are and when they were issued, which is read from the issuer's own publication records${used.length > official ? `; lower on putting them into practice, which rests on ${plural(used.length - official, 'other source')} read as ${used.length - official > 1 ? 'abstracts' : 'an abstract'}` : ''}.`;
   const reviews = used.filter((p) => /review|meta/.test(p.kind)).length;
   const design = reviews ? `${plural(reviews, 'review')} among ${plural(used.length, 'source')}` : `${used.length} primary ${used.length === 1 ? 'study' : 'studies'} and no systematic review`;
-  return `${body} How certain: moderate at best, since this rests on ${design}, read as abstracts and not appraised for risk of bias; the direction of the findings is firmer than any single figure.`;
+  return `${body} How certain: moderate at best, since this rests on ${design}, read as abstracts and not appraised for risk of bias${/not (?:statistically )?significant|non-?significant/i.test(body) ? '' : '; the direction of the findings is firmer than any single figure'}.`;
 }
 
 export function quoted(papers, concepts) {
@@ -251,6 +256,7 @@ async function build(input) {
         const full = [...new Set([...order, ...[...expanded.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]))])].sort((a, b) => a - b);
         used = full.map((n) => papers[n - 1]);
         body = expanded.replace(/\[(\d+)\]/g, (_, n) => `[${full.indexOf(Number(n)) + 1}]`);
+        body = markInsignificant(body);
         method = 'model';
       }
     } catch (err) { console.error('synthesis draft failed:', err.message); }
