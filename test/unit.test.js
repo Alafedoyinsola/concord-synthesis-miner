@@ -443,5 +443,10 @@ test('a list of titles with DOI links is totalled, and off-topic hits are named'
     const a = (await answerHits(q, l)).answer;
     assert.match(a, /total 2,000 citations/); assert.match(a, /1 of 2 is open access/); assert.match(a, /"Commentary: The Widget Project" does not mention/);
     assert.doesNotMatch(a, /cathode review" does not mention/); assert.match(a, /from OpenAlex/);
+    // neither database replies: the titles given are still judged, and nothing is claimed of abstracts
+    globalThis.fetch = async () => new Response('busy', { status: 503 });
+    const q2 = q.replace(/10\.1063\/1\.111/, '10.1063/1.222');
+    const b = (await answerHits(q2, hitList(q2))).answer;
+    assert.match(b, /total 2,000 citations/); assert.match(b, /Widget Project" does not mention .* in its title \(no abstract could be read\)/); assert.doesNotMatch(b, /mention every word/);
   } finally { globalThis.fetch = real; }
 });
