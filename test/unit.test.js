@@ -450,3 +450,24 @@ test('a list of titles with DOI links is totalled, and off-topic hits are named'
     assert.match(b, /total 2,000 citations/); assert.match(b, /Widget Project" does not mention .* in its title \(no abstract could be read\)/); assert.doesNotMatch(b, /mention every word/);
   } finally { globalThis.fetch = real; }
 });
+
+test('economy questions: the country is a preference, and medical staffing reviews do not lead', async () => {
+  const { economyQuestion, withoutPlace, rank } = await import('../src/retrieve.js');
+  const question = 'Impact of artificial intelligence on the job market in the United States';
+  assert.equal(economyQuestion(question), true);
+  assert.equal(economyQuestion('Effect of shift work on employment of nurses in hospitals'), false);
+  const ask = { question, concepts: [['artificial intelligence', 'ai'], ['united states', 'usa', 'us'], ['employment', 'jobs', 'workforce']], terms: ['artificial intelligence', 'united states', 'employment'] };
+  const wide = withoutPlace(ask);
+  assert.deepEqual(wide.terms, ['artificial intelligence', 'employment']);
+  assert.deepEqual(wide.place, ['united states', 'usa']);
+  const health = { ...ask, question: 'Diabetes prevalence in the United States' };
+  assert.equal(withoutPlace(health), health);
+  const abstract = 'Artificial intelligence and employment are studied here. '.repeat(5);
+  const base = { abstract, year: 2024, via: 'OpenAlex' };
+  const out = rank([
+    { ...base, title: 'Artificial intelligence and the radiology workforce: a systematic review', kind: 'systematic review or meta-analysis', cites: 9, journal: 'Radiology', doi: 'a' },
+    { ...base, title: 'Artificial intelligence and employment', kind: 'study', cites: 0, journal: 'Zenodo', repository: true, doi: 'b' },
+    { ...base, title: 'Artificial intelligence and jobs: evidence from online vacancies', kind: 'study', cites: 400, journal: 'Journal of Labor Economics', doi: 'c' },
+  ], wide, 2026);
+  assert.equal(out[0].doi, 'c');
+});

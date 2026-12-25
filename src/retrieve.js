@@ -57,8 +57,27 @@ const PLACE = new RegExp(`\\b(?:${COUNTRIES.map((n) => n.replace(/[.*+?^${}()|[\
 /** A study of one country or case, by its title, that the question did not ask about. */
 export const oneplace = (title, question = '') => { const m = title.match(PLACE)?.[0]; return m ? !question.toLowerCase().includes(m.toLowerCase()) : /\bcase stud(?:y|ies) (?:of|in|from)\b|:\s*(?:the|a) case of\b/i.test(title) && !/\bcase stud/i.test(question); };
 
-export function rank(papers, { concepts, recent, leading, causeOf, from, to, peerReviewed, question }, now = new Date().getFullYear()) {
+// questions on work and the economy: medicine's reviews of its own staff or tools do not answer them
+const ECONOMY_Q = /\b(?:job markets?|labou?r markets?|jobs|employment|unemployment|wages?|inequality|economic growth|gdp|inflation|housing|international trade|tariffs?|taxation|minimum wage|productivity)\b/i;
+const HEALTH_Q = /\b(?:health\w*|medic\w*|clinic\w*|patients?|nurs\w*|hospitals?|diseases?|disorders?|mental|surg\w*|pharm\w*|care|therap\w*|drugs?|burnout|well-?being|stress|depression|mortality)\b/i;
+export const economyQuestion = (question = '') => ECONOMY_Q.test(question) && !HEALTH_Q.test(question);
+const MEDICAL = /\b(?:health\w*|medic\w*|clinic\w*|patients?|nurs\w*|hospitals?|radiolog\w*|surg\w*|surgeons?|pharmac\w*|disease|biomed\w*|dent\w*|jmir)\b/i;
+
+const isPlace = (group) => group.some((t) => COUNTRIES.some((n) => n.toLowerCase() === t.toLowerCase()));
+/**
+ * The country an economy question names is a preference, not a demand: the field's main papers use its
+ * data without naming it in the title, and a title search on it finds oddities.
+ */
+export function withoutPlace(ask) {
+  if (!economyQuestion(ask.question)) return ask;
+  const concepts = ask.concepts.filter((g) => !isPlace(g));
+  if (!concepts.length || concepts.length === ask.concepts.length) return ask;
+  return { ...ask, concepts, terms: concepts.map((g) => g[0]), place: ask.concepts.find(isPlace).filter((t) => t.length > 2) };
+}
+
+export function rank(papers, { concepts, recent, leading, causeOf, from, to, peerReviewed, question, place }, now = new Date().getFullYear()) {
   const seen = new Set();
+  const economy = economyQuestion(question);
   const effectAsked = question && EFFECT_Q.test(question) && !METHOD_Q.test(question);
   // one paper found twice: PubMed gives no citation count, so the copy kept takes the other's
   const cites = new Map();
@@ -76,7 +95,10 @@ export function rank(papers, { concepts, recent, leading, causeOf, from, to, pee
       const age = p.year ? Math.max(0, now - p.year) : 15;
       const score = inTitle * 7 + inAll * 5 + (DESIGN[p.kind] ?? 1) * 0.9 + Math.min(2.4, Math.log10(1 + p.cites) * 0.8) - Math.min(recent ? 4 : 2, age * (recent ? 0.35 : 0.12))
         + (leading ? Math.log10(1 + p.cites) * 1.5 : 0) // the leading studies are the ones the field cites
-        + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0) - (question && oneplace(p.title, question) ? 3 : 0) - (effectAsked && asMeasured(p.title, concepts) ? 5 : 0);
+        + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0) - (question && oneplace(p.title, question) ? 3 : 0) - (effectAsked && asMeasured(p.title, concepts) ? 5 : 0)
+        + (economy ? Math.log10(1 + p.cites) * 1.2 - (MEDICAL.test(`${p.title} ${p.journal ?? ''}`) ? 8 : 0) : 0)
+        + (place && coverage([place], `${p.title} ${p.abstract}`) ? 3 : 0)
+        - (p.repository && !p.cites && p.kind !== 'preprint' ? 2 : 0) - (/zenodo/i.test(p.journal ?? '') && !p.cites ? 3 : 0); // self-deposited and cited by nobody
       return { ...p, inTitle, inAll, score };
     })
     .sort((a, b) => b.score - a.score)
@@ -204,7 +226,8 @@ async function withDetails(papers, wanted) {
   return papers.map((p) => { const d = more.get(p.doi); return { ...p, journal: p.journal ?? d?.journal ?? null, cites: d?.cites ?? p.cites, citesKnown: d?.cites != null || !['PubMed', 'arXiv'].includes(p.via) }; });
 }
 
-export async function retrieve(ask) {
+export async function retrieve(asked) {
+  const ask = withoutPlace(asked);
   const { terms, concepts, from = null, to = null } = ask;
   const epYears = from ? ` AND PUB_YEAR:[${from} TO ${to ?? 3000}]` : '';
   const pmYears = from ? ` AND ${from}:${to ?? 3000}[dp]` : '';
@@ -233,9 +256,10 @@ export async function retrieve(ask) {
   ])).flat();
   let best = rank(pool, ask);
   // few well-matched reviews usually means the subject is outside life science
-  if (best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
+  if (economyQuestion(ask.question) || best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
-      ...(ask.leading ? [get('OpenAlex', () => openAlex(terms, from, { cited: true }))] : []),
+      ...(ask.leading || economyQuestion(ask.question) ? [get('OpenAlex', () => openAlex(terms, from, { cited: true }))] : []),
+      ...(ask.place ? [get('OpenAlex', () => openAlex([...terms, ask.place[0]], from, { cited: true }))] : []),
       // the main concept alone: all terms at once can miss the central paper on it
       ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : []),
       // and with each other part of the question on its own
