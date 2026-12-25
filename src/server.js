@@ -27,14 +27,18 @@ async function readInput(req, url) {
 
 export const buildServer = () => createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  let input = null;
   try {
     if (url.pathname === '/ping') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
     if (url.pathname === '/' || url.pathname === '/health') return send(res, 200, { ok: true, name: 'Concord', intents: { '/synthesis': 'RESEARCH_SYNTHESIS_GENERAL' }, sources: ['PubMed', 'Europe PMC', 'OpenAlex', 'Crossref', 'ClinicalTrials.gov'] });
     if (url.pathname === '/miner.yaml') { const b = await readFile(new URL('../telegraph/miner.yaml', import.meta.url)); res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', 'content-length': b.length }); return res.end(b); }
     if (url.pathname !== '/synthesis') return send(res, 404, { error: 'NO_ROUTE', message: `no endpoint ${url.pathname}` });
     if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: 'METHOD', message: 'use GET or POST' });
-    return send(res, 200, await synthesise(await readInput(req, url)));
+    input = await readInput(req, url);
+    return send(res, 200, await synthesise(input));
   } catch (err) {
+    // a question left unanswered must show in the log, or its score cannot be explained
+    console.log(JSON.stringify({ rs: String(input?.question ?? input?.query ?? '').slice(0, 1000), by: 'refused', why: String(err.message).slice(0, 200) }));
     if (err instanceof InputError) return send(res, 400, { answer: `Not answered: ${err.message}.`, error: 'INVALID_INPUT', message: err.message });
     if (err instanceof UpstreamError) return send(res, 502, { answer: `Not answered: ${err.message}. This is not a finding about the question.`, error: 'UPSTREAM_UNAVAILABLE', message: err.message });
     console.error(err);
