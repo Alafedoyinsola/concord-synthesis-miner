@@ -5,6 +5,7 @@
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
 import { readQuestion, withoutAspects } from './question.js';
+import { answerHits, hitList } from './hits.js';
 import { answerRecords, recordIds } from './registry.js';
 import { coverage, retrieve } from './retrieve.js';
 
@@ -167,7 +168,7 @@ export async function synthesise(input) {
   const key = askKey(question);
   const hit = drafted.get(key);
   if (hit && Date.now() - hit.at < 12 * 3600_000) {
-    console.log(JSON.stringify({ rs: clip(question, 220), sources: hit.value.source_count, by: 'cached' }));
+    console.log(JSON.stringify({ rs: clip(question, 1000), sources: hit.value.source_count, by: 'cached' }));
     return hit.value;
   }
   const out = await build(input);
@@ -189,19 +190,25 @@ async function build(input) {
   const ids = recordIds(question);
   if (ids.length) {
     const r = await answerRecords(question, ids);
-    console.log(JSON.stringify({ rs: clip(question, 220), sources: r.source_count, by: 'records', ms: Date.now() - t0 }));
+    console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: 'records', ms: Date.now() - t0 }));
+    return r;
+  }
+  const hits = hitList(question);
+  if (hits.length) {
+    const r = await answerHits(question, hits);
+    console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: 'hits', ms: Date.now() - t0 }));
     return r;
   }
   const read0 = readQuestion(question);
   if (read0.noTopic) {
-    console.log(JSON.stringify({ rs: clip(question, 220), by: 'no-topic' }));
+    console.log(JSON.stringify({ rs: clip(question, 1000), by: 'no-topic' }));
     return { answer: `The question "${clip(question, 200)}" does not name what the effect is of, or on what, so no body of evidence can be identified and no conclusion, positive or negative, would be justified. No studies were searched. Ask again naming the intervention or exposure and the outcome, for example "Does the evidence support a positive effect of exercise on depression in adults?"`, source_count: 0, sources: [], brief: 'Question names no topic', method: 'none', studies: [] };
   }
   const ask = await plan(read0);
   if (!ask.terms.length) throw new InputError('question names no topic to search for');
   const { papers, read, failed } = await retrieve(ask);
   const gap = failed.length ? ` ${failed.join(' and ')} could not be read, so studies found only there are missing.` : '';
-  const log = (by) => console.log(JSON.stringify({ rs: clip(question, 220), terms: ask.terms, sources: papers.length, by, ms: Date.now() - t0 }));
+  const log = (by) => console.log(JSON.stringify({ rs: clip(question, 1000), terms: ask.terms, sources: papers.length, by, ms: Date.now() - t0 }));
 
   if (papers.length < 2) {
     log('too-few');

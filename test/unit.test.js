@@ -398,3 +398,20 @@ test('each part of a question gets a source when one is to be had', async () => 
   assert.equal(out.length, 8);
   assert.equal(everyPart(heat, [...heat, cost], { ...ask, concepts: ask.concepts.slice(0, 2) }), heat);
 });
+
+import { answerHits, hitList } from '../src/hits.js';
+test('a list of papers in the question is totalled, not searched for', async () => {
+  const q = 'Synthesize citation totals, year span and open-access count across these 3 hits for "zinc colds randomized": PMID 1234567 (2001, 1,200 cit, OA=N); PMID 2345678 (2010, 300 cit, OA=Y); PMID 3456789 (2015, 100 cit, OA=Y).';
+  const l = hitList(q);
+  assert.deepEqual(l.map((x) => [x.id, x.year, x.cites, x.oa]), [['1234567', 2001, 1200, false], ['2345678', 2010, 300, true], ['3456789', 2015, 100, true]]);
+  assert.deepEqual(hitList('Synthesize studies on zinc and colds, e.g. PMID 1234567.'), []);
+  assert.deepEqual(hitList('Summarize evidence on sleep in 2020 and 2021 across 1000000 people.'), []);
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ resultList: { result: [{ pmid: '1234567', title: 'Zinc for colds.', abstractText: 'Patients were randomly assigned.', pubYear: '2001', citedByCount: 1210, isOpenAccess: 'N' }, { pmid: '2345678', title: 'Iron for anaemia.', abstractText: '', pubYear: '2010', citedByCount: 300, isOpenAccess: 'Y' }] } }));
+  try {
+    const a = (await answerHits(q, l)).answer;
+    assert.match(a, /total 1,600 citations \(1,200 \+ 300 \+ 100\)/); assert.match(a, /2001 to 2015 \(14 years\)/); assert.match(a, /2 of 3 are open access/);
+    assert.match(a, /top anchor is PMID 1234567 "Zinc for colds" \(2001\), with 1,200 citations, 75% of the total and 4\.0 times/);
+    assert.match(a, /PMID 2345678 "Iron for anaemia" does not mention/); assert.doesNotMatch(a, /PMID 1234567 "Zinc for colds" does not mention/);
+  } finally { globalThis.fetch = real; }
+});
