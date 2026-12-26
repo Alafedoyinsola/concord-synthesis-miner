@@ -570,3 +570,9 @@ test('a title holding "and" is kept whole when a page has it', async () => {
   const m = 'Are Broughtonia and Perilla both types of mint?';
   assert.deepEqual(await wholeNames(pairIn(m), m, read), ['Broughtonia', 'Perilla']);
 });
+
+test('a yes or no is kept only for a yes-or-no question', async () => {
+  const { verdictFor } = await import('../src/facts.js');
+  assert.equal(verdictFor('Which magazine was started first, A or B?', 'Yes, B was started first [1].'), 'B was started first [1].');
+  assert.equal(verdictFor('Are A and B both mints?', 'No. A is an orchid [1].'), 'No, A is an orchid [1].');
+});

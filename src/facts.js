@@ -70,6 +70,9 @@ When it asks whether two things share something, or are both of a kind, open wit
 If the question's premise is not exact (for example the person named never held the office), say so in one sentence and still give the answer the question is most likely after.
 EVERY sentence ends with the citation numbers it rests on, like [1] or [1][3]. If two events fall in the same year, compare their exact dates before saying who was in office; never infer it from the year alone, and prefer a passage that says outright who did it or under which government. When asked when someone held an office, give the start and the end of each term. Copy dates and figures exactly; leave out statute citations such as chapter numbers. If the passages do not settle the question, say what they do and do not establish.`;
 
+/** "Which came first?" takes a name, not a yes or no: a verdict put before it is removed. */
+export const verdictFor = (question, t) => { const j = joinVerdict(t); return YESNO.test(question) ? j : j.replace(/^(?:Yes|No),\s+/, ''); };
+
 /** Names split at an "and" that belongs to a title ("Darby O'Gill and the Little People") are joined when a page has that title. */
 export async function wholeNames(names, question, read) {
   const joined = await Promise.all(names.slice(0, -1).map(async (a, i) => {
@@ -115,12 +118,12 @@ export async function answerFacts(question, check) {
   if (!arts.length) return null;
   const ask = [{ role: 'system', content: SYSTEM }, { role: 'user', content: `Question: ${question}\n\nPassages:\n${arts.map((a, i) => `[${i + 1}] ${a.title}\n${a.abstract}`).join('\n\n')}` }];
   const t0 = Date.now();
-  const first = joinVerdict(await chat(ask, { timeoutMs: 15000, maxTokens: 1500 }));
+  const first = verdictFor(question, await chat(ask, { timeoutMs: 15000, maxTokens: 1500 }));
   let c = check(first, arts, question);
   // the smaller models leave citations out: asked once more, naming the sentences that lack one
   if ((!c.kept || c.lostOpening) && Date.now() - t0 < 12000) {
     const again = await chat([...ask, { role: 'assistant', content: first }, { role: 'user', content: `These sentences were rejected, because they cite no passage or contain a figure that is not in one they cite:\n${c.dropped.map((x) => `- ${x}`).join('\n')}\nWrite the whole answer again. End EVERY sentence with the number of the passage that states it, like [1] or [1][3]. Leave out any sentence no passage supports.` }], { timeoutMs: 10000, maxTokens: 1500 }).catch(() => null);
-    if (again) c = check(joinVerdict(again), arts, question);
+    if (again) c = check(verdictFor(question, again), arts, question);
   }
   if (c.dropped.length) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
   if (!c.kept || c.lostOpening) { console.log(JSON.stringify({ rejected: 'facts', kept: c.kept })); return null; }
