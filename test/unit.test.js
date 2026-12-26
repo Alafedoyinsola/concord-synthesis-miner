@@ -594,3 +594,10 @@ test('aspects a question lists are read from its own words', async () => {
   assert.deepEqual(listedAspects('Is wind power cheap in terms of cost?'), []);
   assert.deepEqual(listedAspects('Does coffee affect sleep?'), []);
 });
+
+test('a question that lists aspects is searched on its own topic', async () => {
+  const { topicOnly } = await import('../src/question.js');
+  const n = ['nuclear energy']; const extra = ['nuclear power adoption'];
+  assert.deepEqual(topicOnly('Arguments for and against nuclear energy, considering safety and cost?', [n, ['energy']]), [n]);
+  assert.deepEqual(topicOnly('How does nuclear energy fare in Japan, considering safety and cost?', [n, extra, ['japan']]), [n, ['japan']]);
+});

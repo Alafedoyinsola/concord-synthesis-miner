@@ -73,6 +73,18 @@ export function listedAspects(question) {
   return items.length >= 2 && items.length <= 5 && items.every((x) => x.split(/\s+/).length <= 3) ? items.slice(0, 3).map((x) => [x]) : [];
 }
 
+const FOR_AGAINST = /\b(?:for\s+(?:and|or)\s+against|pros\s+and\s+cons|advantages\s+and\s+disadvantages|benefits\s+and\s+(?:drawbacks|risks))\b/i;
+/**
+ * What to search for when the question lists aspects: its topic, without concepts the plan added that
+ * the question never names ("nuclear power adoption"). The case for and against something has one topic.
+ */
+export function topicOnly(question, concepts) {
+  if (FOR_AGAINST.test(question)) return concepts.slice(0, 1);
+  const text = ` ${words(question).map(stem).join(' ')} `;
+  const kept = concepts.filter((c, i) => i === 0 || c.some((t) => text.includes(` ${words(t).map(stem).join(' ')} `)));
+  return kept;
+}
+
 /**
  * Concepts left after dropping those the question only lists to consider: in "arguments for nuclear
  * energy, considering safety and economic viability" a paper need not name safety to be relevant.

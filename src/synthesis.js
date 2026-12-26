@@ -4,7 +4,7 @@
 // quotes the studies' own conclusions instead.
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
-import { listedAspects, readQuestion, withoutAspects } from './question.js';
+import { listedAspects, readQuestion, topicOnly, withoutAspects } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { answerGiven, givenStudies } from './given.js';
@@ -155,10 +155,12 @@ async function plan(ask) {
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700, light: true });
     const all = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length).map(withoutBroad);
-    const c = withoutAspects(ask.question, all);
-    const named = all.filter((g) => !c.includes(g)).slice(0, 3);
+    const listed = listedAspects(ask.question);
+    const main = withoutAspects(ask.question, all);
+    const c = listed.length ? topicOnly(ask.question, main) : main;
+    const named = all.filter((g) => !main.includes(g)).slice(0, 3);
     // the plan is told to leave such aspects out, so a question on one topic has them read from its own words
-    const aspects = !named.length && c.length === 1 ? listedAspects(ask.question) : named;
+    const aspects = !named.length && c.length === 1 ? listed : named;
     if (c.length) return { ...ask, aspects, concepts: c, terms: c.map((g) => g[0]) };
   } catch (err) { console.error('search plan failed:', err.message); }
   return ask;
