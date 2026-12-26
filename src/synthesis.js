@@ -6,7 +6,7 @@ import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
 import { readQuestion, withoutAspects } from './question.js';
 import { answerHits, hitList } from './hits.js';
-import { answerFacts } from './facts.js';
+import { answerFacts, asksFact } from './facts.js';
 import { answerGiven, givenStudies } from './given.js';
 import { answerRecords, recordIds } from './registry.js';
 import { coverage, retrieve } from './retrieve.js';
@@ -226,6 +226,13 @@ async function build(input) {
     console.log(JSON.stringify({ rs: clip(question, 1000), by: 'no-topic' }));
     return { answer: `The question "${clip(question, 200)}" does not name what the effect is of, or on what, so no body of evidence can be identified and no conclusion, positive or negative, would be justified. No studies were searched. Ask again naming the intervention or exposure and the outcome, for example "Does the evidence support a positive effect of exercise on depression in adults?"`, source_count: 0, sources: [], brief: 'Question names no topic', method: 'none', studies: [] };
   }
+  const facts = () => answerFacts(question, checkDraft).catch((err) => { console.error('facts answer failed:', err.message); return null; });
+  // who, when or where about something named: papers that share its words would only mislead
+  const factual = asksFact(question);
+  if (factual) {
+    const r = await facts();
+    if (r) { console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: 'facts', ms: Date.now() - t0 })); return r; }
+  }
   const ask = await plan(read0);
   if (!ask.terms.length) throw new InputError('question names no topic to search for');
   const { papers, read, failed } = await retrieve(ask);
@@ -234,8 +241,8 @@ async function build(input) {
 
   if (papers.length < 2) {
     // no body of research: a question of fact may still be answered from encyclopedia articles
-    const facts = papers.length ? null : await answerFacts(question, checkDraft).catch((err) => { console.error('facts answer failed:', err.message); return null; });
-    if (facts) { log('facts'); return facts; }
+    const r = papers.length || factual ? null : await facts();
+    if (r) { log('facts'); return r; }
     log('too-few');
     const what = papers.length ? `Only one relevant study was found, so there is nothing to synthesise. It reports: "${keySentence(papers[0])}" [1]` : `No study with a readable abstract was found that covers ${ask.terms.join(', ')}.`;
     return { answer: `${what} Searched ${read.join(', ')}.${gap}`, source_count: papers.length, sources: papers.map((p) => p.url), brief: clip(`Too few studies: ${ask.terms.join(' ')}`, 80), method: 'none', studies: papers.map(pub) };

@@ -522,3 +522,9 @@ test('a question of fact is answered from the paragraphs that name what it asks 
   assert.deepEqual(titlesIn('Sure: {"titles": ["Hugh Dalton", "Hugh Dalton", "Clement Attlee"]}'), ['Hugh Dalton', 'Clement Attlee']);
   assert.deepEqual(titlesIn('no idea'), []);
 });
+
+test('questions of fact are told from questions of research', async () => {
+  const { asksFact } = await import('../src/facts.js');
+  for (const q of ['The Distribution of Industry act was passed by a man who was prime minister when?', 'Who designed the Sydney Opera House?', 'In which year was the Treaty of Utrecht signed?']) assert.ok(asksFact(q), q);
+  for (const q of ['Synthesize the latest research findings on the impact of intermittent fasting on cognitive function.', 'What does research say about remote work and employee productivity?', 'What is the effect of Vitamin D on COVID-19 mortality?', 'Across the studies below, what is the overall picture on whether Mediterranean-style diets reduce cardiovascular events?', 'Is coffee good for longevity?']) assert.ok(!asksFact(q), q);
+});

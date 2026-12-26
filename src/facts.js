@@ -25,6 +25,15 @@ export function passage(text, question, max = 2200) {
   return clip([lead, ...best.map((x) => clip(x.p, 600))].join(' ... '), max);
 }
 
+/** The longest name a question gives: "Distribution of Industry" in "The Distribution of Industry act was passed by ...". */
+export const nameIn = (q) => (String(q).match(/\b\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|the|de|van|von|da|and|&|for|in)\s+){0,2}\p{Lu}[\p{L}\d'’-]*)+/gu) ?? [])
+  .map((n) => n.replace(/^(?:The|A|An|In|Who|What|Which|When|Where|Was|Is|Did|Does)\s+(?:of\s+)?/, '')).filter((n) => /\s/.test(n)).sort((a, b) => b.length - a.length)[0] ?? null;
+
+const RESEARCH = /\b(?:stud(?:y|ies)|research\w*|evidence|literature|papers?|findings?|trials?|meta-?analys\w*|synthesi\w*|summari\w*|reviews?|effects?|impacts?|affects?|associat\w*|compar\w*|risks?|reconcile|efficacy|effective\w*|consensus)\b/i;
+/** A question of fact: asks who, when or where about something it names, and nothing about research. */
+export const asksFact = (q) => !RESEARCH.test(q) && Boolean(nameIn(q))
+  && /^\s*(?:who|whom|whose|when|where|(?:in|on|at|by|of|from)\s+(?:which|what)|which|what\s+(?:year|date|is|was|are|were|country|city|nationality|name))\b|\b(?:who|when|where|which|what(?:\s+(?:year|date|country|city|name))?)\s*\?\s*$|\b(?:man|woman|person|author|writer|director|actor|actress|politician|scientist|company|band|city|country|film|book|novel)\s+(?:who|that|which|whose|where)\b/i.test(q);
+
 export function titlesIn(reply) {
   try { return [...new Set(JSON.parse(String(reply).match(/\{[\s\S]*\}/)[0]).titles.map((t) => String(t).trim()).filter((t) => t && t.length < 90))].slice(0, 4); } catch { return []; }
 }
@@ -38,16 +47,20 @@ EVERY sentence ends with the citation numbers it rests on, like [1] or [1][3]. C
 export async function answerFacts(question, check) {
   if (!llmEnabled()) return null;
   // the question's own words find the thing it names; the model names the people and works it only describes
-  const [named, found] = await Promise.all([
+  const name = nameIn(question);
+  const rest = words(question.replace(name ?? '', ' ')).filter((w) => w !== 'act').join(' ');
+  const [own, joined, named, found] = await Promise.all([
+    name ? search(`"${name}"`, 1).catch(() => []) : [],
+    name && rest ? search(`"${name}" ${rest}`, 3).catch(() => []) : [],
     chat([
       { role: 'system', content: 'Name the English Wikipedia articles needed to answer the question: the thing it names, and each person, work or place it only describes. Reply with JSON only: {"titles": ["...", "..."]}, 2 to 4 exact article titles, the most important first.' },
       { role: 'user', content: question },
     ], { timeoutMs: 7000, maxTokens: 600, light: true }).then(titlesIn).catch(() => []),
-    search(words(question).join(' '), 3).catch(() => []),
+    name ? [] : search(words(question).join(' '), 3).catch(() => []),
   ]);
-  const arts = (await Promise.all([...new Set([...named, ...found])].slice(0, 6).map((t) => article(t).catch(() => null)))).filter(Boolean)
+  const arts = (await Promise.all([...new Set([...own, ...joined, ...named, ...found])].slice(0, 7).map((t) => article(t).catch(() => null)))).filter(Boolean)
     .filter((a, i, all) => all.findIndex((b) => b.title === a.title) === i)
-    .map((a) => ({ title: a.title, year: '', kind: 'encyclopedia article', abstract: passage(a.text, question), url: pageUrl(a.title), doi: null })).slice(0, 5);
+    .map((a, i) => ({ title: a.title, year: '', kind: 'encyclopedia article', abstract: i === 0 && own.length ? clip(a.text, 3000) : passage(a.text, question), url: pageUrl(a.title), doi: null })).slice(0, 6);
   if (!arts.length) return null;
   const c = check(await chat([{ role: 'system', content: SYSTEM }, { role: 'user', content: `Question: ${question}\n\nPassages:\n${arts.map((a, i) => `[${i + 1}] ${a.title}\n${a.abstract}`).join('\n\n')}` }], { timeoutMs: 15000, maxTokens: 1500 }), arts, question);
   if (c.dropped.length) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
@@ -56,7 +69,7 @@ export async function answerFacts(question, check) {
   const used = order.map((n) => arts[n - 1]);
   const body = c.text.replace(/\[([\d\s,–-]+)\]/g, (_, g) => g.match(/\d+/g).map(Number).filter((n) => arts[n - 1]).map((n) => `[${order.indexOf(n) + 1}]`).join(''));
   return {
-    answer: `${body}\n\nBasis: ${used.length} Wikipedia article${used.length === 1 ? '' : 's'}, as no research paper on this question was found. Drafted by ${llmModel()}; each sentence was checked to cite an article containing its figures.\n\n${used.map((a, i) => `[${i + 1}] ${a.title}, Wikipedia. ${a.url}`).join('\n')}`,
+    answer: `${body}\n\nBasis: ${used.length} Wikipedia article${used.length === 1 ? '' : 's'}, read for a question of fact rather than of research. Drafted by ${llmModel()}; each sentence was checked to cite an article containing its figures.\n\n${used.map((a, i) => `[${i + 1}] ${a.title}, Wikipedia. ${a.url}`).join('\n')}`,
     source_count: used.length, sources: used.map((a) => a.url), brief: clip(`${used.length} articles: ${question}`, 80), method: 'facts', studies: used.map((a) => ({ title: a.title, kind: a.kind, url: a.url })),
   };
 }
