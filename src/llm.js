@@ -89,7 +89,12 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000, ligh
       if (err.missing) { limited.set(m, Date.now() + 6 * 3600_000); continue; }
       if (!err.retryAfterMs) {
         // the second provider refusing or failing must not stop the models after it; nor the main one's failure the second
-        if (other.includes(p)) { limited.set(m, Date.now() + (/timed out|HTTP 503/.test(err.message) ? 2 : 10) * 60_000); continue; } // busy passes sooner than refused
+        if (other.includes(p)) {
+          limited.set(m, Date.now() + (/timed out|HTTP 503/.test(err.message) ? 2 : 10) * 60_000); // busy passes sooner than refused
+          // a slow or busy provider is likely slow for its other models too: the other provider goes first
+          if (/timed out|HTTP 503/.test(err.message)) { const k = ready.indexOf(p) + 1; const rest = ready.splice(k); ready.push(...rest.filter((x) => !other.includes(x)), ...rest.filter((x) => other.includes(x))); }
+          continue;
+        }
         if ((other.length || light) && p !== ready.at(-1)) continue;
         throw err;
       }
