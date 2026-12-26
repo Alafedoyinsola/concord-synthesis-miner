@@ -13,7 +13,7 @@ import { coverage, retrieve } from './retrieve.js';
 
 const pieces = (s) => String(s).split(/(?<=[.!?](?:\[\d+\])*["”)]?)\s+(?=[A-Z0-9"“(])/).map((x) => x.trim()).filter(Boolean);
 // a full stop after an abbreviation, or inside an open bracket, does not end a sentence ("(99.8 vs. 96.4 %)")
-const ABBR = /(?:\b(?:vs|e\.g|i\.e|cf|ca|approx|al|figs?|nos?|dr|eq|resp|incl|spp?|subsp)|\bU\.S)\.$/i;
+const ABBR = /(?:\b(?:vs|e\.g|i\.e|cf|ca|c|approx|al|figs?|nos?|dr|eq|resp|incl|spp?|subsp)|\bU\.S)\.$/i;
 const open = (x) => (x.match(/\(/g)?.length ?? 0) > (x.match(/\)/g)?.length ?? 0);
 export const sentences = (s) => pieces(s).reduce((out, x) => {
   const last = out[out.length - 1];
