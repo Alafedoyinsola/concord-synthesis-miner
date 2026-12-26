@@ -6,6 +6,7 @@ import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
 import { readQuestion, withoutAspects } from './question.js';
 import { answerHits, hitList } from './hits.js';
+import { answerFacts } from './facts.js';
 import { answerGiven, givenStudies } from './given.js';
 import { answerRecords, recordIds } from './registry.js';
 import { coverage, retrieve } from './retrieve.js';
@@ -187,7 +188,7 @@ export async function synthesise(input) {
     return hit.value;
   }
   const out = await build(input);
-  if (out.method === 'model') {
+  if (out.method === 'model' || out.method === 'facts') {
     drafted.set(key, { at: Date.now(), value: out });
     while (drafted.size > 300) drafted.delete(drafted.keys().next().value);
   }
@@ -232,6 +233,9 @@ async function build(input) {
   const log = (by) => console.log(JSON.stringify({ rs: clip(question, 1000), terms: ask.terms, sources: papers.length, by, ms: Date.now() - t0 }));
 
   if (papers.length < 2) {
+    // no body of research: a question of fact may still be answered from encyclopedia articles
+    const facts = papers.length ? null : await answerFacts(question, checkDraft).catch((err) => { console.error('facts answer failed:', err.message); return null; });
+    if (facts) { log('facts'); return facts; }
     log('too-few');
     const what = papers.length ? `Only one relevant study was found, so there is nothing to synthesise. It reports: "${keySentence(papers[0])}" [1]` : `No study with a readable abstract was found that covers ${ask.terms.join(', ')}.`;
     return { answer: `${what} Searched ${read.join(', ')}.${gap}`, source_count: papers.length, sources: papers.map((p) => p.url), brief: clip(`Too few studies: ${ask.terms.join(' ')}`, 80), method: 'none', studies: papers.map(pub) };
@@ -278,7 +282,7 @@ async function build(input) {
     : `Basis: ${mix(used)}, read as abstracts from ${read.join(', ')}. Conclusions are quoted, not combined statistically.`;
   const limits = [ask.from && (ask.to ? `published ${ask.from} to ${ask.to}` : `published since ${ask.from}`), ask.peerReviewed && 'preprints and repository items left out'].filter(Boolean).join(', ');
   return {
-    answer: `${body}\n\n${how}${limits ? ` Limited as asked: ${limits}.` : ''}${ask.details ? ' Citation counts are from OpenAlex, Crossref or Europe PMC.' : ''}${gap} Not a formal systematic review.\n\n${refs}`,
+    answer: `${body}\n\n${how}${limits ? ` Limited as asked: ${limits}.` : ''}${ask.details ? ' Citation counts are from OpenAlex, Crossref or Europe PMC.' : ''}${gap}${/\b(?:stud(?:y|ies)|trials?|papers?|abstracts?|sources?|excerpts?) (?:given |listed |provided )?below\b/i.test(question) ? ' The question refers to studies below, but none came with it, so these were searched for instead.' : ''} Not a formal systematic review.\n\n${refs}`,
     source_count: used.length, sources: used.map((p) => p.url), brief: clip(`${used.length} sources: ${ask.terms.join(' ')}`, 80), method, studies: used.map(pub),
   };
 }

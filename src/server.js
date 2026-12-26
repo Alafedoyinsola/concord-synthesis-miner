@@ -30,7 +30,7 @@ export const buildServer = () => createServer(async (req, res) => {
   let input = null;
   try {
     if (url.pathname === '/ping') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
-    if (url.pathname === '/' || url.pathname === '/health') return send(res, 200, { ok: true, name: 'Concord', intents: { '/synthesis': 'RESEARCH_SYNTHESIS_GENERAL' }, sources: ['PubMed', 'Europe PMC', 'OpenAlex', 'Crossref', 'ClinicalTrials.gov'] });
+    if (url.pathname === '/' || url.pathname === '/health') return send(res, 200, { ok: true, name: 'Concord', intents: { '/synthesis': 'RESEARCH_SYNTHESIS_GENERAL' }, sources: ['PubMed', 'Europe PMC', 'OpenAlex', 'Crossref', 'ClinicalTrials.gov', 'Wikipedia'] });
     if (url.pathname === '/miner.yaml') { const b = await readFile(new URL('../telegraph/miner.yaml', import.meta.url)); res.writeHead(200, { 'content-type': 'application/yaml; charset=utf-8', 'content-length': b.length }); return res.end(b); }
     if (url.pathname !== '/synthesis') return send(res, 404, { error: 'NO_ROUTE', message: `no endpoint ${url.pathname}` });
     if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: 'METHOD', message: 'use GET or POST' });

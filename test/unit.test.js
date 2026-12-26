@@ -511,3 +511,14 @@ test('studies described in the question are the evidence', async () => {
   assert.equal(c.kept, 2);
   assert.equal(c.dropped.length, 1);
 });
+
+test('a question of fact is answered from the paragraphs that name what it asks about', async () => {
+  const { passage, titlesIn } = await import('../src/facts.js');
+  const text = ['Hugh Dalton was a British Labour politician who served as Chancellor of the Exchequer.', 'He was born in Neath in 1887 and studied economics at the London School of Economics.', 'He shaped Labour foreign policy in the 1930s, opposing pacifism throughout the decade.', 'The most important bill Dalton passed in the Churchill government was the Distribution of Industry Act, introduced in 1944.'].join('\n');
+  const p = passage(text, 'The Distribution of Industry act was passed by a man who was prime minister when?');
+  assert.match(p, /^Hugh Dalton was/);
+  assert.match(p, /Distribution of Industry Act, introduced in 1944/);
+  assert.doesNotMatch(p, /pacifism/);
+  assert.deepEqual(titlesIn('Sure: {"titles": ["Hugh Dalton", "Hugh Dalton", "Clement Attlee"]}'), ['Hugh Dalton', 'Clement Attlee']);
+  assert.deepEqual(titlesIn('no idea'), []);
+});
