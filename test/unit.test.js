@@ -541,3 +541,15 @@ test('a question asking to reconcile differing results reads the landmark trials
   const out = withTrials(reviews, trials, { question, concepts: [['mediterranean diet'], ['cardiovascular events']] });
   assert.deepEqual(out.map((x) => x.kind[0]), ['s', 's', 'r', 's']);
 });
+
+test('a yes-or-no question about two named things is a question of fact', async () => {
+  const { asksFact, pairIn, listsMeanings, meanings } = await import('../src/facts.js');
+  assert.deepEqual(pairIn('Are Broughtonia and Perilla both types of mint?'), ['Broughtonia', 'Perilla']);
+  assert.ok(pairIn("Were Darby O'Gill and the Little People and Dangal only produced by Walt Disney Pictures?").includes('Dangal'));
+  assert.ok(asksFact('Are Broughtonia and Perilla both types of mint?'));
+  assert.ok(!asksFact('Do statins and exercise lower cholesterol?'));
+  assert.ok(!asksFact('Does evidence show Aspirin and Warfarin prevent stroke?'));
+  assert.ok(listsMeanings('Dangal may refer to: Dangal (film)'));
+  assert.deepEqual(meanings({ title: 'Broughtonia', text: 'Broughtonia may refer to:\n\nBroughtonia (bush cricket), a genus of insects\nBroughtonia (plant), a genus of orchids' }, 'types plant'), ['Broughtonia (plant)', 'Broughtonia (bush cricket)']);
+  assert.ok(!listsMeanings('Perilla is a genus of plants in the mint family.'));
+});
