@@ -226,6 +226,22 @@ async function withDetails(papers, wanted) {
   return papers.map((p) => { const d = more.get(p.doi); return { ...p, journal: p.journal ?? d?.journal ?? null, cites: d?.cites ?? p.cites, citesKnown: d?.cites != null || !['PubMed', 'arXiv'].includes(p.via) }; });
 }
 
+const RECONCILE = /\b(?:reconcil\w+|differ(?:ing|ent)?|disagree\w*|conflict\w*|inconsisten\w+|discrepan\w+|contradict\w*|mixed|heterogene\w+)\b/i;
+// a trial corrected and published again (PREDIMED, 2018) loses its trial label, and the retracted first version keeps it
+const TRIALS = '(PUB_TYPE:"Randomized Controlled Trial" OR (PUB_TYPE:"Corrected and Republished Article" AND ABSTRACT:"randomly assigned")) NOT PUB_TYPE:"Retracted Publication"';
+const MARKERS = /\b(?:plasma|serum|biomarkers?|metabolit\w*|immunomodulat\w*|rationale|design)\b/i; // side studies of a trial
+export const wantsTrials = ({ question = '', aspects }) => !aspects?.length && RECONCILE.test(question) && HEALTH_TOPIC.test(question);
+const HEALTH_TOPIC = /\b(?:cardi\w*|heart|strokes?|mortality|cancers?|diabet\w*|patients?|diseases?|depression|dementia|infections?|blood pressure|cholesterol|weight loss|fractures?|diets?|vitamins?|drugs?|therap\w*|treatments?|vaccin\w*|supplement\w*|events)\b/i;
+/** The best reviews with up to two landmark trials beside them, placed third and fourth so that they are read. */
+export function withTrials(papers, trials, ask) {
+  const same = (a, b) => (a.doi && a.doi === b.doi) || words(a.title).join(' ') === words(b.title).join(' ');
+  const run = trials.map((p) => (p.kind === 'study' && /\brandomly assigned\b/i.test(p.abstract) ? { ...p, kind: 'randomised trial' } : p));
+  const good = rank(run, ask).filter((p) => p.kind === 'randomised trial' && p.cites >= 100 && !MARKERS.test(p.title)).sort((a, b) => b.cites - a.cites).slice(0, 2);
+  if (!good.length) return papers;
+  const rest = papers.filter((p) => !good.some((t) => same(t, p)));
+  return [...rest.slice(0, 2), ...good, ...rest.slice(2)];
+}
+
 export async function retrieve(asked) {
   const ask = withoutPlace(asked);
   const { terms, concepts, from = null, to = null } = ask;
@@ -280,6 +296,8 @@ export async function retrieve(asked) {
     const chosen = byAspect([...pool, ...more.flat()], ask);
     if (chosen.length >= 4) best = chosen;
   }
+  // asked to reconcile differing results: reviews blur them, so the most cited trials are read too
+  if (wantsTrials(ask)) best = withTrials(best, await get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${TRIALS}${epYears}`, 12, { cited: true })), ask);
   if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
   // a question on NIST standards: the documents themselves, as named in the question or by the papers
   // found, are read ahead of papers about them

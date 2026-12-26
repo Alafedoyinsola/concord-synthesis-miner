@@ -528,3 +528,16 @@ test('questions of fact are told from questions of research', async () => {
   for (const q of ['The Distribution of Industry act was passed by a man who was prime minister when?', 'Who designed the Sydney Opera House?', 'In which year was the Treaty of Utrecht signed?']) assert.ok(asksFact(q), q);
   for (const q of ['Synthesize the latest research findings on the impact of intermittent fasting on cognitive function.', 'What does research say about remote work and employee productivity?', 'What is the effect of Vitamin D on COVID-19 mortality?', 'Across the studies below, what is the overall picture on whether Mediterranean-style diets reduce cardiovascular events?', 'Is coffee good for longevity?']) assert.ok(!asksFact(q), q);
 });
+
+test('a question asking to reconcile differing results reads the landmark trials beside the reviews', async () => {
+  const { wantsTrials, withTrials } = await import('../src/retrieve.js');
+  const question = 'Do Mediterranean-style diets reduce cardiovascular events? Reconcile any differing results.';
+  assert.ok(wantsTrials({ question }));
+  assert.ok(!wantsTrials({ question: 'Do Mediterranean-style diets reduce cardiovascular events?' }));
+  assert.ok(!wantsTrials({ question: 'Reconcile differing estimates of solar cell efficiency' }));
+  const p = (title, kind, cites) => ({ title, kind, cites, year: 2018, doi: null, abstract: 'mediterranean diet cardiovascular events '.repeat(8), url: title });
+  const reviews = ['a', 'b', 'c'].map((x) => p(`Mediterranean diet and cardiovascular events ${x}`, 'systematic review or meta-analysis', 50));
+  const trials = [p('Primary prevention of cardiovascular events with a Mediterranean diet', 'randomised trial', 5000), p('Mediterranean diet and cardiovascular events, small', 'randomised trial', 3)];
+  const out = withTrials(reviews, trials, { question, concepts: [['mediterranean diet'], ['cardiovascular events']] });
+  assert.deepEqual(out.map((x) => x.kind[0]), ['s', 's', 'r', 's']);
+});
