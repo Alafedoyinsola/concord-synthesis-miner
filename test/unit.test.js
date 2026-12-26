@@ -547,6 +547,7 @@ test('a yes-or-no question about two named things is a question of fact', async 
   assert.deepEqual(pairIn('Are Broughtonia and Perilla both types of mint?'), ['Broughtonia', 'Perilla']);
   assert.ok(pairIn("Were Darby O'Gill and the Little People and Dangal only produced by Walt Disney Pictures?").includes('Dangal'));
   assert.ok(asksFact('Are Broughtonia and Perilla both types of mint?'));
+  assert.deepEqual(pairIn('Which magazine was started first, National Geographic or Scientific American?'), ['National Geographic', 'Scientific American']);
   assert.ok(!asksFact('Do statins and exercise lower cholesterol?'));
   assert.ok(!asksFact('Does evidence show Aspirin and Warfarin prevent stroke?'));
   assert.ok(listsMeanings('Dangal may refer to: Dangal (film)'));

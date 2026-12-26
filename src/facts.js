@@ -34,10 +34,12 @@ export const nameIn = (q) => (String(q).match(/\b\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(
 
 const RESEARCH = /\b(?:stud(?:y|ies)|research\w*|evidence|literature|papers?|findings?|trials?|meta-?analys\w*|synthesi\w*|summari\w*|reviews?|effects?|impacts?|affects?|associat\w*|compar\w*|risks?|reconcile|efficacy|effective\w*|consensus)\b/i;
 const YESNO = /^\s*(?:is|are|was|were|do|does|did|has|have|had|can|could)\s+/i;
+// "Which magazine was started first, A or B?"
+const WHICH = /\b(?:which|who|what)\b.*\b(?:first|last|earlier|later|older|younger|oldest|newer|larger|smaller|bigger|longer|shorter|taller|higher|more|fewer|most|both|same|common)\b/i;
 /** The things a yes-or-no question sets side by side: "Are Broughtonia and Perilla both types of mint?" gives both. */
 export function pairIn(q) {
-  if (!YESNO.test(q) || !/\b(?:and|or)\b/i.test(q)) return [];
-  const runs = String(q).replace(YESNO, '').match(/\p{Lu}[\p{L}\d'’.-]*(?:\s+(?:(?:of|the|de|van|von|da|for|in)\s+){0,2}\p{Lu}[\p{L}\d'’.-]*)*/gu) ?? [];
+  if (!(YESNO.test(q) || WHICH.test(q)) || !/\b(?:and|or)\b/i.test(q)) return [];
+  const runs = String(q).replace(YESNO, '').replace(/^\s*(?:which|who|what|between|of)\b/i, '').match(/\p{Lu}[\p{L}\d'’.-]*(?:\s+(?:(?:of|the|de|van|von|da|for|in)\s+){0,2}\p{Lu}[\p{L}\d'’.-]*)*/gu) ?? [];
   const names = [...new Set(runs.map((n) => n.replace(/^(?:The|A|An)\s+/, '').replace(/['’]s$/, '')).filter((n) => n.length > 2))];
   return names.length > 1 ? names.slice(0, 4) : [];
 }
