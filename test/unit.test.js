@@ -576,3 +576,21 @@ test('a yes or no is kept only for a yes-or-no question', async () => {
   assert.equal(verdictFor('Which magazine was started first, A or B?', 'Yes, B was started first [1].'), 'B was started first [1].');
   assert.equal(verdictFor('Are A and B both mints?', 'No. A is an orchid [1].'), 'No, A is an orchid [1].');
 });
+
+test('a sound opening part of a sentence survives a bad clause after it', () => {
+  const p = [{ title: 'A', abstract: 'Eight trials, HR 0.86 (0.80-0.93).', year: 2021 }, { title: 'B', abstract: 'Seven trials, HR 0.88.', year: 2019 }];
+  const c = checkDraft('The pooled hazard ratio for events was 0.86 (0.80-0.93) in one analysis[1] and 0.88 in a second analysis[2], while a third found 0.55[2].', p);
+  assert.equal(c.text, 'The pooled hazard ratio for events was 0.86 (0.80-0.93) in one analysis[1] and 0.88 in a second analysis[2].');
+  assert.deepEqual(c.dropped, ['while a third found 0.55[2].']);
+  assert.equal(c.lostOpening, false);
+  // a clause that only qualifies the next one cannot stand alone
+  assert.equal(checkDraft('While the pooled hazard ratio for events was 0.86 in the first analysis[1], a third found 0.55[2].', p).kept, 0);
+  assert.equal(checkDraft('Across the pooled analyses of trials (the first with 0.86 overall[1], the second with 0.55[2]) events fell.', p).kept, 0);
+});
+
+test('aspects a question lists are read from its own words', async () => {
+  const { listedAspects } = await import('../src/question.js');
+  assert.deepEqual(listedAspects('What are the arguments for wind power, considering environmental impact, safety, and economic viability based on recent reports?'), [['environmental impact'], ['safety'], ['economic viability']]);
+  assert.deepEqual(listedAspects('Is wind power cheap in terms of cost?'), []);
+  assert.deepEqual(listedAspects('Does coffee affect sleep?'), []);
+});

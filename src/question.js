@@ -63,6 +63,16 @@ export function yearLimits(q, now = new Date().getFullYear()) {
   return { from: null, to: null };
 }
 
+/** The aspects a question lists to consider ("considering cost, safety and noise"), one group each. */
+export function listedAspects(question) {
+  const m = String(question).match(/\b(?:considering|taking into account|in terms of|with (?:regard|respect|attention) to|covering|addressing)\s+([^.?;:]+)/i);
+  if (!m) return [];
+  const list = m[1].replace(/\s*,?\s*\b(?:based on|according to|using|drawing on|citing|with|from|in the (?:next|last|past)|over the)\b.*$/i, '');
+  const items = list.split(/\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|as well as)\s+/i).map((x) => x.replace(/^(?:both|the|its|their)\s+/i, '').trim().toLowerCase()).filter(Boolean);
+  // one item, or a long one, is a clause of the question rather than a list of aspects
+  return items.length >= 2 && items.length <= 5 && items.every((x) => x.split(/\s+/).length <= 3) ? items.slice(0, 3).map((x) => [x]) : [];
+}
+
 /**
  * Concepts left after dropping those the question only lists to consider: in "arguments for nuclear
  * energy, considering safety and economic viability" a paper need not name safety to be relevant.

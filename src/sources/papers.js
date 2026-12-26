@@ -33,9 +33,9 @@ const unInvert = (ix) => { const out = []; for (const [w, ps] of Object.entries(
 // a free key (env OPENALEX_API_KEY) gets this service its own.
 const OPENALEX_KEY = process.env.OPENALEX_API_KEY?.trim() || null;
 
-export async function openAlex(terms, from = null, { cited = false } = {}) {
-  return cached(`oa|${from}|${cited}|${terms.join(' ')}`, 24 * 3600_000, async () => {
-    const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=20&filter=has_abstract:true,is_retracted:false${from ? `,from_publication_date:${from}-01-01` : ''}&select=id,doi,title,publication_year,type,cited_by_count,abstract_inverted_index,primary_location${cited ? '&sort=cited_by_count:desc' : ''}&search=${encodeURIComponent(terms.join(' '))}${OPENALEX_KEY ? `&api_key=${encodeURIComponent(OPENALEX_KEY)}` : ''}`, { timeoutMs: 6000, attempts: 1 });
+export async function openAlex(terms, from = null, { cited = false, titled = null } = {}) {
+  return cached(`oa|${from}|${cited}|${titled ?? ''}|${terms.join(' ')}`, 24 * 3600_000, async () => {
+    const r = await getJson('OpenAlex', `https://api.openalex.org/works?per-page=20&filter=has_abstract:true,is_retracted:false${titled ? `,title.search:${encodeURIComponent(titled.map((t) => `"${t.replace(/[",|:]/g, ' ')}"`).join(' OR '))}` : ''}${from ? `,from_publication_date:${from}-01-01` : ''}&select=id,doi,title,publication_year,type,cited_by_count,abstract_inverted_index,primary_location${cited ? '&sort=cited_by_count:desc' : ''}&search=${encodeURIComponent(terms.join(' '))}${OPENALEX_KEY ? `&api_key=${encodeURIComponent(OPENALEX_KEY)}` : ''}`, { timeoutMs: 6000, attempts: 1 });
     return (r.results ?? []).filter((a) => a.title).map((a) => ({
       title: clean(a.title), year: a.publication_year ?? null, cites: a.cited_by_count ?? 0, abstract: clean(unInvert(a.abstract_inverted_index)),
       kind: kindOf([a.type ?? ''], a.title), doi: a.doi?.replace('https://doi.org/', '').toLowerCase() ?? null, via: 'OpenAlex', journal: clean(a.primary_location?.source?.display_name) || null, repository: a.primary_location?.source?.type === 'repository', url: a.doi ?? a.id,

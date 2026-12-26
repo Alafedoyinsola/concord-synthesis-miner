@@ -4,7 +4,7 @@
 // quotes the studies' own conclusions instead.
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
-import { readQuestion, withoutAspects } from './question.js';
+import { listedAspects, readQuestion, withoutAspects } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { answerGiven, givenStudies } from './given.js';
@@ -69,16 +69,27 @@ export function checkDraft(draft, papers, question = '') {
   const kept = [];
   const dropped = [];
   let lostOpening = false;
+  const passes = (s) => {
+    const cites = [...s.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).flatMap((x) => { const [a, b] = x.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: Math.max(0, Math.min(b - a + 1, 20)) }, (_, i) => a + i) : [a]; }));
+    const body = s.replace(/\[[\d\s,–-]+\]/g, ' ');
+    const implied = fromRatios(body); // the ratio itself must still be in the source
+    return cites.length > 0 && cites.every((c) => papers[c - 1])
+      && nums(body).every((n) => asked.includes(n) || (implied.has(n) && new RegExp(`(?<![\\d.])${n}\\s?%`).test(body)) || cites.some((c) => { const p = papers[c - 1]; return stated(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).has(n); }));
+  };
+  // the longest opening part, up to a citation that closes a clause, that passes by itself
+  const sound = (s) => {
+    const cuts = [...s.matchAll(/\](?=\s*[;,]\s)/g)].map((m) => m.index + 1).reverse();
+    const at = cuts.find((i) => i >= 60 && !open(s.slice(0, i)) && /\d/.test(s.slice(0, i).replace(/\[[\d\s,–-]+\]/g, '')) && !/^(?:while|whereas|although|though|if|when|because|since|unlike|despite)\b/i.test(s) && passes(s.slice(0, i)));
+    return at ? `${s.slice(0, at)}.` : null;
+  };
   for (const raw of tidy(draft).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
     const line = [];
     for (const s of sentences(raw)) {
-      const cites = [...s.matchAll(/\[(\d+(?:\s*[,–-]\s*\d+)*)\]/g)].flatMap((m) => m[1].split(/\s*,\s*/).flatMap((x) => { const [a, b] = x.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: Math.max(0, Math.min(b - a + 1, 20)) }, (_, i) => a + i) : [a]; }));
-      const body = s.replace(/\[[\d\s,–-]+\]/g, ' ');
-      const implied = fromRatios(body); // the ratio itself must still be in the source
-      const ok = cites.length > 0 && cites.every((c) => papers[c - 1])
-        && nums(body).every((n) => asked.includes(n) || (implied.has(n) && new RegExp(`(?<![\\d.])${n}\\s?%`).test(body)) || cites.some((c) => { const p = papers[c - 1]; return stated(`${p.title} ${p.abstract} ${p.year}${p.citesKnown ? ` ${p.cites}` : ''}`).has(n); }));
-      if (!ok && !kept.length && !line.length && !dropped.length) lostOpening = true;
-      (ok ? line : dropped).push(s);
+      const ok = passes(s);
+      const part = ok ? s : sound(s);
+      if (!part && !kept.length && !line.length && !dropped.length) lostOpening = true;
+      if (part) line.push(part);
+      if (!ok) dropped.push(part ? s.slice(part.length - 1).replace(/^[\s,;]+/, '') : s);
     }
     if (line.length) kept.push(line.join(' '));
   }
@@ -145,7 +156,10 @@ async function plan(ask) {
     ], { timeoutMs: 9000, maxTokens: 700, light: true });
     const all = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length).map(withoutBroad);
     const c = withoutAspects(ask.question, all);
-    if (c.length) return { ...ask, aspects: all.filter((g) => !c.includes(g)).slice(0, 3), concepts: c, terms: c.map((g) => g[0]) };
+    const named = all.filter((g) => !c.includes(g)).slice(0, 3);
+    // the plan is told to leave such aspects out, so a question on one topic has them read from its own words
+    const aspects = !named.length && c.length === 1 ? listedAspects(ask.question) : named;
+    if (c.length) return { ...ask, aspects, concepts: c, terms: c.map((g) => g[0]) };
   } catch (err) { console.error('search plan failed:', err.message); }
   return ask;
 }
