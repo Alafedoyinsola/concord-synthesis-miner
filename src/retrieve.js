@@ -230,20 +230,26 @@ const RECONCILE = /\b(?:reconcil\w+|differ(?:ing|ent)?|disagree\w*|conflict\w*|i
 // a trial corrected and published again (PREDIMED, 2018) loses its trial label, and the retracted first version keeps it
 const TRIALS = '(PUB_TYPE:"Randomized Controlled Trial" OR (PUB_TYPE:"Corrected and Republished Article" AND ABSTRACT:"randomly assigned")) NOT PUB_TYPE:"Retracted Publication"';
 const MARKERS = /\b(?:plasma|serum|biomarkers?|metabolit\w*|immunomodulat\w*|rationale|design)\b/i; // side studies of a trial
+const FAMILIES = [['cardiovascular disease', 'cardiovascular events', 'cardiovascular complications', 'cardiovascular outcomes', 'coronary heart disease', 'myocardial infarction', 'stroke'], ['mortality', 'death', 'survival'], ['fracture', 'fractures'], ['dementia', 'cognitive decline', "alzheimer's disease"]];
+/** An outcome's terms with the other names main trials use for it. */
+export const widerOutcome = (g) => { const f = FAMILIES.find((x) => g.some((t) => x.includes(t) || (/cardiovascular|coronary/.test(t) && x[0].startsWith('cardio')))); return f ? [...new Set([g[0], ...f])].slice(0, 7) : g; };
 export const wantsTrials = ({ question = '', aspects }) => !aspects?.length && RECONCILE.test(question) && HEALTH_TOPIC.test(question);
 const HEALTH_TOPIC = /\b(?:cardi\w*|heart|strokes?|mortality|cancers?|diabet\w*|patients?|diseases?|depression|dementia|infections?|blood pressure|cholesterol|weight loss|fractures?|diets?|vitamins?|drugs?|therap\w*|treatments?|vaccin\w*|supplement\w*|events)\b/i;
 /** The best reviews with up to two landmark trials beside them, placed third and fourth so that they are read. */
 export function withTrials(papers, trials, ask) {
   const same = (a, b) => (a.doi && a.doi === b.doi) || words(a.title).join(' ') === words(b.title).join(' ');
   const run = trials.map((p) => (p.kind === 'study' && /\brandomly assigned\b/i.test(p.abstract) ? { ...p, kind: 'randomised trial' } : p));
-  const good = rank(run, ask).filter((p) => p.kind === 'randomised trial' && p.cites >= 100 && !MARKERS.test(p.title)).sort((a, b) => b.cites - a.cites).slice(0, 2);
+  // the outcome under any of its names: "cardiovascular events" is "cardiovascular disease" in the title of the main trial
+  const outcome = ask.concepts[1] ? widerOutcome(ask.concepts[1]) : null;
+  const good = rank(run, { ...ask, concepts: ask.concepts.slice(0, 1) }).filter((p) => (!outcome || coverage([outcome], p.title) === 1) && p.kind === 'randomised trial' && p.cites >= 100 && !MARKERS.test(p.title)).sort((a, b) => b.cites - a.cites).slice(0, 2);
   if (!good.length) return papers;
   const rest = papers.filter((p) => !good.some((t) => same(t, p)));
   return [...rest.slice(0, 2), ...good, ...rest.slice(2)];
 }
 
 export async function retrieve(asked) {
-  const ask = withoutPlace(asked);
+  const placed = withoutPlace(asked);
+  const ask = wantsTrials(placed) && placed.concepts.length > 1 ? { ...placed, concepts: placed.concepts.map((g, i) => (i === 1 ? widerOutcome(g) : g)) } : placed;
   const { terms, concepts, from = null, to = null } = ask;
   const epYears = from ? ` AND PUB_YEAR:[${from} TO ${to ?? 3000}]` : '';
   const pmYears = from ? ` AND ${from}:${to ?? 3000}[dp]` : '';
@@ -297,7 +303,7 @@ export async function retrieve(asked) {
     if (chosen.length >= 4) best = chosen;
   }
   // asked to reconcile differing results: reviews blur them, so the most cited trials are read too
-  if (wantsTrials(ask)) best = withTrials(best, await get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${TRIALS}${epYears}`, 12, { cited: true })), ask);
+  if (wantsTrials(ask)) best = withTrials(best, await get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 1), 'TITLE')}${concepts[1] ? ` AND ${field(concepts.slice(1, 2).map(widerOutcome), 'TITLE_ABS')}` : ''} AND ${TRIALS}${epYears}`, 20, { cited: true })), ask);
   if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
   // a question on NIST standards: the documents themselves, as named in the question or by the papers
   // found, are read ahead of papers about them
