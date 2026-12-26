@@ -560,3 +560,12 @@ test('a bare verdict is joined to the sentence that supports it', async () => {
   assert.equal(joinVerdict('**Yes** – both are herbs [1].'), 'Yes, both are herbs [1].');
   assert.equal(joinVerdict('North America is larger [1].'), 'North America is larger [1].');
 });
+
+test('a title holding "and" is kept whole when a page has it', async () => {
+  const { pairIn, wholeNames } = await import('../src/facts.js');
+  const read = async (t) => (t === "Darby O'Gill and the Little People" ? { title: t, text: 'A 1959 film.' } : null);
+  const q = "Were Darby O'Gill and the Little People and Dangal only produced by Walt Disney Pictures?";
+  assert.deepEqual(await wholeNames(pairIn(q), q, read), ["Darby O'Gill and the Little People", 'Dangal', 'Walt Disney Pictures']);
+  const m = 'Are Broughtonia and Perilla both types of mint?';
+  assert.deepEqual(await wholeNames(pairIn(m), m, read), ['Broughtonia', 'Perilla']);
+});

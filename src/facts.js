@@ -68,6 +68,19 @@ When it asks whether two things share something, or are both of a kind, open wit
 If the question's premise is not exact (for example the person named never held the office), say so in one sentence and still give the answer the question is most likely after.
 EVERY sentence ends with the citation numbers it rests on, like [1] or [1][3]. If two events fall in the same year, compare their exact dates before saying who was in office; never infer it from the year alone, and prefer a passage that says outright who did it or under which government. When asked when someone held an office, give the start and the end of each term. Copy dates and figures exactly; leave out statute citations such as chapter numbers. If the passages do not settle the question, say what they do and do not establish.`;
 
+/** Names split at an "and" that belongs to a title ("Darby O'Gill and the Little People") are joined when a page has that title. */
+export async function wholeNames(names, question, read) {
+  const joined = await Promise.all(names.slice(0, -1).map(async (a, i) => {
+    const link = [' and the ', ' and ', ' or ', ' and a '].find((l) => question.includes(a + l + names[i + 1]));
+    const full = link && !/ or /.test(link) ? a + link + names[i + 1] : null;
+    const page = full ? await read(full) : null;
+    return page && !listsMeanings(page.text) ? full : null;
+  }));
+  const out = [];
+  for (let i = 0; i < names.length; i++) { if (joined[i]) { out.push(joined[i]); i++; } else out.push(names[i]); }
+  return out;
+}
+
 /** A bare "No." carries no citation and would be dropped: it is joined to the sentence giving its reason. */
 export const joinVerdict = (t) => String(t).trim().replace(/^(?:\*\*)?(yes|no)(?:\*\*)?(?:\s*[.,:;–—-])?(?:\*\*)?\s*(?:\[[\d,\s]+\]\.?)?\s+(?=\S)/i, (_, v) => `${v[0].toUpperCase()}${v.slice(1).toLowerCase()}, `);
 
@@ -75,7 +88,7 @@ export const joinVerdict = (t) => String(t).trim().replace(/^(?:\*\*)?(yes|no)(?
 export async function answerFacts(question, check) {
   if (!llmEnabled()) return null;
   // the question's own words find the thing it names; the model names the people and works it only describes
-  const pair = pairIn(question);
+  const pair = await wholeNames(pairIn(question), question, (t) => article(t).catch(() => null));
   const name = pair.length ? null : nameIn(question);
   const rest = words(pair.concat(name ?? []).reduce((t, n) => t.replace(n, ' '), question)).filter((w) => w !== 'act').join(' ');
   const [own, joined, named, found, each] = await Promise.all([
