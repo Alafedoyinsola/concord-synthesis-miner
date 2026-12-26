@@ -553,3 +553,10 @@ test('a yes-or-no question about two named things is a question of fact', async 
   assert.deepEqual(meanings({ title: 'Broughtonia', text: 'Broughtonia may refer to:\n\nBroughtonia (bush cricket), a genus of insects\nBroughtonia (plant), a genus of orchids' }, 'types plant'), ['Broughtonia (plant)', 'Broughtonia (bush cricket)']);
   assert.ok(!listsMeanings('Perilla is a genus of plants in the mint family.'));
 });
+
+test('a bare verdict is joined to the sentence that supports it', async () => {
+  const { joinVerdict } = await import('../src/facts.js');
+  assert.equal(joinVerdict('No. Broughtonia is an orchid genus [1].'), 'No, Broughtonia is an orchid genus [1].');
+  assert.equal(joinVerdict('**Yes** – both are herbs [1].'), 'Yes, both are herbs [1].');
+  assert.equal(joinVerdict('North America is larger [1].'), 'North America is larger [1].');
+});
