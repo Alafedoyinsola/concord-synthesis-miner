@@ -499,3 +499,15 @@ test('a ratio whose interval includes 1 is marked as not significant, others are
   const weight = 'Weight fell by 3.59 kg (95% CI -4.59 to -2.59) [1].';
   assert.equal(markInsignificant(weight), weight);
 });
+
+test('studies described in the question are the evidence', async () => {
+  const { givenStudies, checkGiven } = await import('../src/given.js');
+  const q = 'Synthesize comparing sodium-ion (Na-ion) vs LiFePO4 (LFP) cycle life when Study A tests Na-ion at 0.5C/25 C (3000 cycles) and Study B tests LFP at 2C/45 C (2500 cycles).';
+  assert.deepEqual(givenStudies(q), [{ label: 'Study A', text: 'tests Na-ion at 0.5C/25 C (3000 cycles)' }, { label: 'Study B', text: 'tests LFP at 2C/45 C (2500 cycles)' }]);
+  assert.equal(givenStudies('Trial 1: 12% fewer strokes (n=400). Trial 2: no change (n=90). What do they show together?').length, 2);
+  assert.deepEqual(givenStudies('Study a new drug for 12 weeks and study b cells at 30 C'), []);
+  assert.deepEqual(givenStudies('Synthesize studies on coffee and mortality since 2020'), []);
+  const c = checkGiven('Study A reached 3,000 cycles at 0.5C. LFP usually lasts 6000 cycles. Study B reached 2500 cycles.', q);
+  assert.equal(c.kept, 2);
+  assert.equal(c.dropped.length, 1);
+});

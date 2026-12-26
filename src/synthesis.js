@@ -6,6 +6,7 @@ import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
 import { readQuestion, withoutAspects } from './question.js';
 import { answerHits, hitList } from './hits.js';
+import { answerGiven, givenStudies } from './given.js';
 import { answerRecords, recordIds } from './registry.js';
 import { coverage, retrieve } from './retrieve.js';
 
@@ -211,6 +212,12 @@ async function build(input) {
   if (hits.length) {
     const r = await answerHits(question, hits);
     console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: 'hits', ms: Date.now() - t0 }));
+    return r;
+  }
+  const given = givenStudies(question);
+  if (given.length) {
+    const r = await answerGiven(question, given);
+    console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: `given-${r.method}`, ms: Date.now() - t0 }));
     return r;
   }
   const read0 = readQuestion(question);
