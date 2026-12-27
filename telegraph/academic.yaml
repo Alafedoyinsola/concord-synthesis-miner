@@ -1,0 +1,114 @@
+version: "1"
+kind: miner
+slug: paperfind-academic
+protocol: generic
+name: Paperfind (scholarly paper search with checked records)
+base_url: https://concord-synthesis.onrender.com
+description: >-
+  Finds scholarly papers on any subject: a list of real, checkable records
+  with title, authors, year, venue, DOI, citation count and a sentence from
+  the abstract. Searches OpenAlex live, plus PubMed for life science, arXiv
+  for computing, physics and engineering, and Crossref when those hold
+  little. Limits in the request are applied to every record: years, author,
+  journal, kind (systematic review, meta-analysis, randomised trial, review,
+  preprint), peer-reviewed or open access only, how many, and most cited
+  first. Also looks up one paper by DOI, PubMed id, arXiv id or title.
+  Retracted papers are left out. Every paper listed was read from a database
+  for this request, so none is invented; when nothing meets the limits it
+  says so. A language model only suggests search wording and possible titles,
+  and a suggested title is used only if a database holds it.
+
+docs:
+  repository: https://github.com/Alafedoyinsola/concord-synthesis-miner
+
+auth:
+  type: none
+
+rate_limit_per_sec: 2
+cache_ttl_sec: 1800
+circuit_threshold: 5
+circuit_cooldown_seconds: 30
+
+limitations:
+  - code: MAX_PARAM_SIZE
+    message: The question may be at most 1000 characters.
+    param: question
+    property: length
+    value_num: 1000
+    operator: lte
+
+errors:
+  message_path: message
+  code_path: error
+
+endpoints:
+  - path: /papers
+    external_path: /papers
+    method: GET
+    intents: [ACADEMIC_SEARCH_GENERAL]
+    description: >-
+      ACADEMIC_SEARCH_GENERAL. Pass ?question= in plain words, e.g. "Find
+      peer-reviewed papers on CRISPR gene editing published in the last two
+      years". Returns answer (the list with authors, year, venue, DOI and
+      citations), papers (the same as fields), source_count, sources and
+      brief. HTTP 400 when no subject can be read, 502 when no database
+      answers.
+    params:
+      query:
+        required:
+          - name: question
+            type: string
+            intents: [ACADEMIC_SEARCH_GENERAL]
+            description: The request exactly as asked.
+
+input_schema:
+  type: object
+  required: [question]
+  properties:
+    question:
+      type: string
+      minLength: 1
+      maxLength: 1000
+      description: The request for papers in plain words.
+
+output_schema:
+  type: object
+  properties:
+    answer:
+      type: string
+      description: The papers found, each with authors, year, venue, citation count and link.
+    source_count:
+      type: integer
+      description: How many papers are listed.
+    sources:
+      type: array
+      items: { type: string }
+      description: Links to the papers, in the order listed.
+    brief:
+      type: string
+      maxLength: 80
+      description: One line of at most 80 characters.
+    error:
+      type: string
+    message:
+      type: string
+
+intent_mapping:
+  ACADEMIC_SEARCH_GENERAL:
+    endpoint: /papers
+    input:
+      question:
+        from: question
+        how: The request exactly as asked.
+    output:
+      answer: { path: answer }
+      source_count: { path: source_count }
+      sources: { path: sources }
+      brief: { path: brief }
+
+semantics:
+  signal_mapping:
+    label_field: brief
+    reason_field: answer
+  supported_intents:
+    - ACADEMIC_SEARCH_GENERAL

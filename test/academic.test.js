@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readAsk } from '../src/academic/ask.js';
+import { academicSearch, allowed, merge, order, readPlan, sameTitle } from '../src/academic/search.js';
+
+test('a request for papers is read into its topic and its limits', () => {
+  const r = (q) => readAsk(q, 2026);
+  let a = r('Find peer-reviewed papers on CRISPR gene editing published in the last two years.');
+  assert.deepEqual([a.topic, a.from, a.peerReviewed, a.count], ['CRISPR gene editing', 2024, true, 5]);
+  a = r('List three randomized controlled trials of semaglutide for obesity.');
+  assert.deepEqual([a.topic, a.kind, a.count], ['semaglutide for obesity', 'randomised trial', 3]);
+  a = r('Papers by Geoffrey Hinton on deep learning');
+  assert.deepEqual([a.topic, a.author], ['deep learning', 'Geoffrey Hinton']);
+  a = r('Find papers in Nature on room-temperature superconductivity since 2020');
+  assert.deepEqual([a.topic, a.journal, a.from], ['room-temperature superconductivity', 'Nature', 2020]);
+  a = r('Find scholarly articles on the effect of minimum wage on employment between 2010 and 2020');
+  assert.deepEqual([a.topic, a.from, a.to], ['minimum wage on employment', 2010, 2020]);
+  a = r("Find academic research on sleep deprivation and Alzheimer's disease, with DOIs and citation counts.");
+  assert.equal(a.topic, "sleep deprivation and Alzheimer's disease");
+  assert.equal(r('Give me the paper with DOI 10.1038/s41586-021-03819-2.').doi, '10.1038/s41586-021-03819-2');
+  assert.equal(r('arXiv:1706.03762').arxiv, '1706.03762');
+  assert.equal(r('Papers by the World Health Organization on malaria').author, null);
+  assert.equal(r('What does the academic literature say about universal basic income?').topic, 'universal basic income');
+  a = r('What has Jennifer Doudna published on CRISPR?');
+  assert.deepEqual([a.topic, a.author], ['CRISPR', 'Jennifer Doudna']);
+  assert.equal(r('Find the original AlexNet paper').topic, 'AlexNet');
+  assert.equal(r('Find journal articles that examine how remote work affects productivity, published between 2020 and 2024. Include authors and DOIs.').topic, 'remote work affects productivity');
+  assert.ok(r('What are the most cited papers on graph neural networks?').cited);
+  assert.ok(r('Which paper introduced the transformer architecture?').first);
+});
+
+const P = (o) => ({ title: 'A study of coffee and sleep', year: 2024, cites: 10, abstract: 'Coffee and sleep. '.repeat(10), authors: ['Ann B. Lee'], journal: 'Sleep', type: 'article', doi: '10.1/a', url: 'u', via: 'OpenAlex', places: [0], oa: true, ...o });
+
+test('every limit is checked on each record', () => {
+  const ask = { from: null, to: null };
+  assert.ok(allowed(P({}), ask));
+  assert.ok(!allowed(P({ retracted: true }), ask));
+  assert.ok(!allowed(P({ title: 'Correction to: A study of coffee' }), ask));
+  assert.ok(!allowed(P({}), { from: 2025 }));
+  assert.ok(!allowed(P({ year: null }), { from: 2020 }));
+  assert.ok(!allowed(P({ journal: 'arXiv (Cornell University)' }), { peerReviewed: true }));
+  assert.ok(allowed(P({}), { author: 'Ann Lee' })); assert.ok(!allowed(P({}), { author: 'Tom Lee' }));
+  assert.ok(!allowed(P({ journal: 'Sleep Medicine' }), { journal: 'Sleep' }));
+  assert.ok(!allowed(P({ oa: null }), { open: true }));
+  assert.ok(allowed(P({ title: 'Coffee and sleep: a meta-analysis' }), { kind: 'meta-analysis' })); assert.ok(!allowed(P({}), { kind: 'meta-analysis' }));
+  assert.ok(!allowed(P({ title: 'Coffee and sleep: protocol for a randomized trial' }), { kind: 'randomised trial' }));
+});
+
+test('one paper from two databases is listed once, the journal version first', () => {
+  const m = merge([[P({ doi: '10.48550/arxiv.1', journal: 'arXiv', type: 'preprint' })], [P({ doi: '10.1/j', via: 'PubMed', cites: 0, pmid: '5' })]]);
+  assert.equal(m.length, 1);
+  assert.deepEqual([m[0].doi, m[0].cites, m[0].pmid], ['10.1/j', 10, '5']);
+});
+
+test('off-topic papers are dropped, and most cited is sorted by the count', () => {
+  const groups = [['coffee', 'caffeine'], ['sleep']];
+  const list = [P({ title: 'Caffeine and sleep', cites: 5 }), P({ title: 'Coffee and sleep loss', cites: 500, places: [9] }), P({ title: 'Tea farming', abstract: 'Tea.', cites: 9000 })];
+  assert.deepEqual(order(list, { count: 2, cited: true }, groups, 2026).map((p) => p.cites), [500, 5]);
+});
+
+test('a title the model remembers is used only when an index holds it', async () => {
+  assert.equal(readPlan('no json'), null);
+  assert.deepEqual(readPlan('{"query":"x y","wordings":["a b",["CC","dd"]],"titles":["T one"]}'), { query: 'x y', wordings: [['a b'], ['cc', 'dd']], titles: ['T one'] });
+  assert.ok(sameTitle('Attention is all you need', 'Attention Is All You Need.')); assert.ok(!sameTitle('Deep learning', 'Deep learning for AI'));
+  Object.assign(process.env, { LLM_API_KEY: 'k', LLM_MODEL: 'm-academic', LLM_BASE_URL: 'https://llm.test/v1' });
+  const real = globalThis.fetch;
+  const rec = (title, n) => ({ id: `https://openalex.org/W${n}`, doi: `https://doi.org/10.1/${n}`, title, publication_year: 2017, type: 'article', cited_by_count: n, authorships: [{ author: { display_name: 'A Vaswani' } }], primary_location: { source: { display_name: 'NeurIPS' } }, abstract_inverted_index: { Transformer: [0], architecture: [1] } });
+  globalThis.fetch = async (u) => {
+    u = decodeURIComponent(String(u));
+    if (u.includes('llm.test')) return new Response(JSON.stringify({ choices: [{ message: { content: '{"query":"transformer architecture","wordings":[["transformer"]],"titles":["Attention Is All You Need","A Paper That Never Was"]}' } }] }));
+    if (u.includes('arxiv')) return new Response('<feed></feed>');
+    const t = u.match(/title\.search:([^&,]*)/)?.[1] ?? '';
+    return new Response(JSON.stringify({ results: /Attention/.test(t) ? [rec('Attention Is All You Need', 9)] : /Never/.test(t) ? [rec('Something else', 3)] : [rec('A hybrid transformer architecture', 5)] }));
+  };
+  try {
+    const a = await academicSearch({ question: 'Which paper introduced the transformer architecture?' });
+    assert.match(a.answer, /^The paper is most likely "Attention Is All You Need" by A Vaswani \(2017, NeurIPS\)/);
+    assert.ok(!/Never Was/.test(a.answer));
+    assert.equal(a.sources[0], 'https://doi.org/10.1/9');
+  } finally { globalThis.fetch = real; delete process.env.LLM_API_KEY; delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL; }
+});

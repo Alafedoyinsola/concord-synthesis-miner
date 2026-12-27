@@ -63,10 +63,11 @@ export async function publicationDetails(dois) {
 
 export async function crossref(terms, from = null) {
   return cached(`cr|${from}|${terms.join(' ')}`, 24 * 3600_000, async () => {
-    const r = await getJson('Crossref', `https://api.crossref.org/works?rows=20&filter=has-abstract:true${from ? `,from-pub-date:${from}` : ''}&select=DOI,title,abstract,published,is-referenced-by-count,type,container-title&query=${encodeURIComponent(terms.join(' '))}`, { timeoutMs: 6000, gapMs: 1050 });
+    const r = await getJson('Crossref', `https://api.crossref.org/works?rows=20&filter=has-abstract:true${from ? `,from-pub-date:${from}` : ''}&select=DOI,title,abstract,author,published,is-referenced-by-count,type,container-title&query=${encodeURIComponent(terms.join(' '))}`, { timeoutMs: 6000, gapMs: 1050 });
     return (r.message?.items ?? []).filter((a) => a.title?.[0]).map((a) => ({
       title: clean(a.title[0]), year: a.published?.['date-parts']?.[0]?.[0] ?? null, cites: a['is-referenced-by-count'] ?? 0, abstract: clean(a.abstract).replace(/^abstract:?\s*/i, ''),
       kind: kindOf([a.type ?? ''], a.title[0]), doi: a.DOI?.toLowerCase() ?? null, via: 'Crossref', journal: a['container-title']?.[0] ?? null, url: `https://doi.org/${a.DOI}`,
+      authors: (a.author ?? []).map((x) => clean([x.given, x.family ?? x.name].filter(Boolean).join(' '))).filter(Boolean),
     }));
   });
 }
@@ -119,7 +120,8 @@ export function parsePubMed(xml) {
     const date = tag(x, 'PubDate');
     return {
       title, year: Number(tag(date, 'Year') || tag(date, 'MedlineDate').slice(0, 4)) || null, cites: 0, abstract: parts.join(' '), kind: kindOf(types, title),
-      doi: x.match(/<ELocationID\b[^>]*EIdType="doi"[^>]*>([^<]*)</)?.[1]?.toLowerCase() ?? null, via: 'PubMed', journal: clean(decode(tag(tag(x, 'Journal'), 'Title'))) || null,
+      doi: x.match(/<ELocationID\b[^>]*EIdType="doi"[^>]*>([^<]*)</)?.[1]?.toLowerCase() ?? null, via: 'PubMed', journal: clean(decode(tag(tag(x, 'Journal'), 'Title'))) || null, types, pmid,
+      authors: [...tag(x, 'AuthorList').matchAll(/<Author\b[^>]*>([\s\S]*?)<\/Author>/g)].map((m) => clean(decode([tag(m[1], 'ForeName'), tag(m[1], 'LastName')].filter(Boolean).join(' ') || tag(m[1], 'CollectiveName')))).filter(Boolean),
       url: `https://pubmed.ncbi.nlm.nih.gov/${pmid}/`,
     };
   }).filter((p) => p.title && p.abstract);
@@ -143,7 +145,7 @@ export function parseArxiv(xml) {
     const doi = clean(t('arxiv:doi')).toLowerCase() || null;
     return {
       title: clean(t('title')), year: Number(t('published').slice(0, 4)) || null, cites: 0, abstract: clean(t('summary')),
-      kind: 'preprint', doi, via: 'arXiv', journal: clean(t('arxiv:journal_ref')) || null, url: doi ? `https://doi.org/${doi}` : id,
+      kind: 'preprint', doi, via: 'arXiv', journal: clean(t('arxiv:journal_ref')) || null, authors: [...e.matchAll(/<name>([^<]*)<\/name>/g)].map((m) => clean(m[1])), arxiv: id.match(/(\d{4}\.\d{4,5})/)?.[1] ?? null, url: doi ? `https://doi.org/${doi}` : id,
     };
   }).filter((p) => p.title && p.abstract);
 }

@@ -43,3 +43,11 @@ Reads abstracts, not full papers, and does not pool results statistically. Not a
 ## Licence
 
 MIT for the code. Records from PubMed, Europe PMC, OpenAlex and Crossref keep their own terms. Built with Claude Code.
+
+## Paperfind (scholarly paper search)
+
+The same service also hosts a second miner, `paperfind-academic` (`ACADEMIC_SEARCH_GENERAL`), at `/papers?question=...`;
+its registration file is [telegraph/academic.yaml](telegraph/academic.yaml), served at `/academic/miner.yaml`. It searches
+OpenAlex, PubMed, arXiv and Crossref live, checks every limit in the request (years, author, journal, kind of study,
+peer-reviewed, open access) on each record, and leaves out papers marked as retracted. A language model only suggests
+search wording and possible titles; a suggested title is used only if a database holds it.
