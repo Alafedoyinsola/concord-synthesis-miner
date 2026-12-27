@@ -154,6 +154,28 @@ export function withoutBroad(group) {
   return group.filter((t, i) => i === 0 || !BROAD.has(t));
 }
 
+// what is measured about a condition, as search plans attach it to the condition's name
+const MEASURES = { duration: ['duration', 'shorten', 'length', 'days'], length: ['duration', 'shorten', 'length', 'days'], severity: ['severity', 'severe', 'symptoms'], incidence: ['incidence', 'prevention', 'preventing', 'risk'], frequency: ['frequency', 'incidence', 'episodes'] };
+/**
+ * "common cold duration" for a question on the common cold misses every paper titled just "the common
+ * cold": the condition the question names and what is measured about it become two concepts.
+ */
+export function splitMeasure(question, groups) {
+  const q = ` ${String(question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
+  const out = [];
+  for (const g of groups) {
+    const m = g[0].match(/^(?:(duration|length|severity|incidence|frequency) of (?:the )?(.+)|(.+) (duration|length|severity|incidence|frequency))$/);
+    const measure = m && (m[1] ?? m[4]);
+    const thing = m && (m[2] ?? m[3]);
+    // "sleep duration" asked about in those words is one thing
+    if (!m || q.includes(` ${g[0]} `) || !q.includes(` ${thing} `)) { out.push(g); continue; }
+    const bare = g.map((t) => t.replace(new RegExp(`^${measure} of (?:the )?| ${measure}$`, 'g'), '')).filter((t) => !Object.keys(MEASURES).some((w) => t.includes(w)));
+    out.push([...new Set([thing, ...bare])]);
+    if (!groups.some((x) => x !== g && x[0] === measure)) out.push(MEASURES[measure]);
+  }
+  return out.slice(0, 4);
+}
+
 /** Ask the model which concepts to search and what titles call them; the word-list reading is the fallback. */
 async function plan(ask) {
   if (!llmEnabled()) return ask;
@@ -162,7 +184,7 @@ async function plan(ask) {
       { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700, light: true });
-    const all = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
+    const all = splitMeasure(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length)).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
     const listed = listedAspects(ask.question);
     const main = withoutTask(withoutAspects(ask.question, all));
     const c = listed.length || forAgainst(ask.question) ? topicOnly(ask.question, main, listed.length > 0) : main;

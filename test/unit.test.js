@@ -675,3 +675,12 @@ test('an answer missing a database is kept for minutes, not hours', async () => 
   assert.equal(keepFor('X. PubMed could not be read, so studies found only there are missing.'), 300_000);
   assert.equal(keepFor('X.'), 12 * 3600_000);
 });
+
+test('a condition and what is measured about it are searched as two things', async () => {
+  const { splitMeasure } = await import('../src/synthesis.js');
+  assert.deepEqual(splitMeasure('Does vitamin C shorten the common cold?', [['vitamin c'], ['common cold duration', 'duration of common cold', 'cold duration']]), [['vitamin c'], ['common cold', 'cold'], ['duration', 'shorten', 'length', 'days']]);
+  // asked about in those words, or not naming the condition: left as planned
+  assert.deepEqual(splitMeasure('Does sleep duration affect obesity?', [['sleep duration'], ['obesity']]), [['sleep duration'], ['obesity']]);
+  assert.deepEqual(splitMeasure('Does zinc help with sniffles?', [['zinc'], ['common cold duration']]), [['zinc'], ['common cold duration']]);
+  assert.deepEqual(splitMeasure('Do triptans ease migraine?', [['triptans'], ['migraine severity', 'headache pain'], ['severity']]), [['triptans'], ['migraine', 'headache pain'], ['severity']]);
+});
