@@ -25,6 +25,11 @@ test('a request for papers is read into its topic and its limits', () => {
   assert.deepEqual([a.topic, a.author], ['CRISPR', 'Jennifer Doudna']);
   assert.equal(r('Find the original AlexNet paper').topic, 'AlexNet');
   assert.equal(r('Find journal articles that examine how remote work affects productivity, published between 2020 and 2024. Include authors and DOIs.').topic, 'remote work affects productivity');
+  a = r('Climate-engineering scholarly query: locate a peer-reviewed article (2023+) studying direct air capture sorbents, including exact DOI, title, first authors, publication year, and journal.');
+  assert.deepEqual([a.topic, a.from, a.peerReviewed], ['direct air capture sorbents', 2023, true]);
+  assert.equal(r('summarize Eurocode 3 Part 1-8 bolt shear resistance').topic, 'Eurocode 3 Part 1-8 bolt shear resistance');
+  assert.equal(r('What does recent research say about the link between sleep and cognitive function?').topic, 'sleep and cognitive function');
+  assert.equal(r('Give the reference for "An Integrated Process For Purification Of Lysozyme, Ovalbumin, And Ovomucoid From Hen Egg White."').title, 'An Integrated Process For Purification Of Lysozyme, Ovalbumin, And Ovomucoid From Hen Egg White');
   assert.ok(r('What are the most cited papers on graph neural networks?').cited);
   assert.ok(r('Which paper introduced the transformer architecture?').first);
 });
@@ -80,4 +85,17 @@ test('a title the model remembers is used only when an index holds it', async ()
     assert.equal(a.paper_titles[0], 'Attention Is All You Need'); assert.equal(a.dois[0], '10.1/9'); assert.equal(a.dois.length, a.paper_titles.length);
     assert.ok(a.total_matches >= a.paper_titles.length); assert.ok(a.brief.length <= 80, a.brief);
   } finally { globalThis.fetch = real; delete process.env.LLM_API_KEY; delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL; }
+});
+
+test('a search that did not answer is an error, never "no paper found"', async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u) => (/raw_author_name/.test(String(u)) ? new Response('busy', { status: 500 }) : new Response('{"results":[]}'));
+  try { await assert.rejects(academicSearch({ query: 'What papers has Zed Unanswered written since 2020?' }), /did not answer/); } finally { globalThis.fetch = real; }
+});
+
+test('a dropped connection is tried again', async () => {
+  const real = globalThis.fetch; let n = 0;
+  const paper = { id: 'https://openalex.org/W1', title: 'Learning with Retries', publication_year: 2022, type: 'article', cited_by_count: 3, authorships: [{ author: { display_name: 'Zed Dropped' }, raw_author_name: 'Zed Dropped' }] };
+  globalThis.fetch = async (u) => { if (!/raw_author_name/.test(String(u))) return new Response('{"results":[]}'); if (!n++) throw new TypeError('fetch failed'); return new Response(JSON.stringify({ meta: { count: 1 }, results: [paper] })); };
+  try { assert.deepEqual((await academicSearch({ query: 'What papers has Zed Dropped written since 2020?' })).paper_titles, ['Learning with Retries']); assert.equal(n, 2); } finally { globalThis.fetch = real; }
 });

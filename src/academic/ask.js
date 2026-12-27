@@ -19,6 +19,8 @@ export function years(q, now = new Date().getFullYear()) {
   if (m && ok(+m[1]) && +m[2] >= +m[1]) return { from: +m[1], to: Math.min(+m[2], now) };
   m = q.match(new RegExp(`\\b(since|after|from|starting(?: in)?)\\s+(?:the\\s+year\\s+)?${YEAR}(?:\\s*(?:onwards?|or later|and later))?\\b`, 'i')) ?? q.match(new RegExp(`\\b()${YEAR}\\s+(?:onwards?|or later|and later)\\b`, 'i'));
   if (m && ok(+m[2])) return { from: +m[2] + (/after/i.test(m[1]) && +m[2] < now ? 1 : 0), to: null };
+  m = q.match(new RegExp(`\\b${YEAR}\\s*\\+`)) ?? q.match(new RegExp(`(?:>=|≥)\\s*${YEAR}\\b`));
+  if (m && ok(+m[1])) return { from: +m[1], to: null };
   m = q.match(new RegExp(`\\b(before|until|up to|prior to)\\s+${YEAR}\\b`, 'i'));
   if (m && ok(+m[2])) return { from: null, to: +m[2] - (/before|prior/i.test(m[1]) ? 1 : 0) };
   m = q.match(new RegExp(`\\b(?:last|past|previous|recent)\\s+${N}\\s+years?\\b`, 'i'));
@@ -62,6 +64,7 @@ export function kindIn(q) {
 }
 
 const STRIP = [
+  new RegExp(`\\(?\\s*(?:(?:>=|≥)\\s*${YEAR}|\\b${YEAR}\\s*\\+)\\s*\\)?`, 'g'),
   /https?:\/\/\S+/gi, /\b10\.\d{4,9}\/\S+/g,
   new RegExp(`\\b(?:published|released|written|dated|appearing)?\\s*(?:between|from)\\s+${YEAR}\\s*(?:and|to|-|–|until|through)\\s*${YEAR}`, 'gi'),
   new RegExp(`\\b(?:published|released|written|dated)?\\s*(?:since|after|before|until|up to|prior to|from|in|starting in|starting)\\s+(?:the\\s+year\\s+)?${YEAR}(?:\\s*(?:onwards?|or later|and later))?`, 'gi'),
@@ -69,13 +72,16 @@ const STRIP = [
   new RegExp(`\\b(?:published|released|written)?\\s*(?:in|within|over|during|from)?\\s*(?:the\\s+)?(?:last|past|previous)\\s+(?:${N}\\s+|few\\s+|couple of\\s+|several\\s+)?(?:years?|decade|months?)\\b`, 'gi'),
   /\bpublished\s+(?:this|last)\s+year\b|\bthis year\b/gi,
   // what to report on each paper, or how to order them
-  /[,;]?\s*\b(?:and\s+)?(?:please\s+)?(?:with|including|include|showing|show|listing|list|give|giving|provide|return|also give|along with)\s+(?:(?:me|their|the|its|each|full|a|an|any)\s+)*(?:dois?|titles?|authors?|abstracts?|links?|urls?|citations?(?: counts?)?|venues?|journals?|publication (?:years?|dates?)|years?|summar(?:y|ies)|references)\b[^.?;]*/gi,
+  /[,;]?\s*\b(?:and\s+)?(?:please\s+)?(?:with|including|include|showing|show|listing|list|give|giving|provide|return|also give|along with)\s+(?:(?:me|their|the|its|each|full|exact|complete|first|a|an|any)\s+)*(?:dois?|titles?|authors?|abstracts?|links?|urls?|citations?(?: counts?)?|venues?|journals?|publication (?:years?|dates?)|years?|summar(?:y|ies)|references)\b[^.?;]*/gi,
   /\b(?:sorted|ordered|ranked|sort|order|rank)\s+(?:them\s+)?by\b[^.?;,]*/gi, /\b(?:most|highly|top|widely|heavily)[- ]?cited(?:\s+first)?\b/gi, /\bwith (?:the )?(?:most|highest|more than \d+|at least \d+) citations?\b/gi, /\bnewest first\b|\bmost recent first\b/gi,
 ];
 const LEAD = [
+  // "Climate-engineering scholarly query: locate ...": a heading says what follows is a search
+  /^\s*[^:.?!]{0,60}\b(?:query|request|search|task|question|lookup)\s*:\s*/i,
+  /^\s*(?:please\s+)?(?:summari[sz]e|review|describe|explain|discuss|outline|explore|investigate|research|compare)\b\s*(?:the\s+)?(?:(?:current|latest|recent|key|main|academic|scholarly|scientific|available|published)\s+)*(?:(?:literature|research|evidence|findings|studies|papers|work)\s+(?:on|about|regarding|for)\s+)?/i,
   /^\s*(?:hi|hello|hey|please|kindly|ok|so)[,!\s]+/i,
   /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?/i, /^\s*(?:i\s*(?:am|'m|’m)\s+(?:looking|searching)\s+for|i\s+(?:need|want|would like|'d like)(?:\s+to\s+(?:find|see|read|get))?|help me\s+(?:to\s+)?(?:find|locate)?)\s*/i,
-  /^\s*(?:find|search(?:\s+for)?|look(?:ing)?\s+(?:up|for)|locate|list|show|give|get|fetch|retrieve|identify|recommend|suggest|provide|return|name|cite|pull|discover)\b\s*(?:me\s+|us\s+)?/i,
+  /^\s*(?:find|search(?:\s+for)?|look(?:ing)?\s+(?:up|for)|locate|list|show|track\s+down|give|get|fetch|retrieve|identify|recommend|suggest|provide|return|name|cite|pull|discover)\b\s*(?:me\s+|us\s+)?/i,
   /^\s*(?:the\s+)?(?:arxiv|pubmed|google scholar|semantic scholar|openalex|crossref|europe pmc|biorxiv|medrxiv|ssrn|scopus|web of science)(?:\s*(?:,|and|or)\s*(?:arxiv|pubmed|google scholar|semantic scholar|openalex|crossref|scopus))*\s+for\s+/i,
   /^\s*(?:what\s+)?(?:do|does)\s+(?:the\s+)?(?:(?:current|latest|recent|academic|scholarly|scientific|published|peer[- ]reviewed)\s+)*(?:literature|research|stud(?:y|ies)|papers|evidence)\s+(?:say|show|suggest|tell us|report|conclude|find)\s+(?:about|on|regarding)\s+/i,
   /^\s*(?:are there|is there|do you know(?: of)?|what are|what is|which are|which|what|where can i find|who (?:wrote|published|authored))\b\s*(?:any\s+|some\s+)?/i,
@@ -98,7 +104,7 @@ export function topicOf(question, { author = null, journal = null } = {}) {
   t = t.replace(/[,;]?\s*\b(?:only\s+)?(?:meta-?\s?analys[ei]s|systematic reviews?|peer[- ]reviewed(?: (?:papers?|articles?|journals?|sources?|only))?|open[- ]access|preprints?|randomi[sz]ed (?:controlled )?trials?|reviews?)\s+only\b/gi, ' ')
     .replace(/\bin\s+(?:the\s+)?(?:peer[- ]reviewed|scholarly|academic|scientific)\s+(?:literature|journals?|databases?)\b|\bin (?:peer[- ]reviewed )?journals\b/gi, ' ').replace(/\bpeer[- ]reviewed\b|\bopen[- ]access\b/gi, ' ')
     .replace(/["“”?!]/g, ' ').replace(/\s+([,.;:])/g, '$1').replace(/\s+/g, ' ').trim().replace(/^[\s,.;:–-]+|[\s,.;:–-]+$/g, '').replace(/\s+(?:published|available|exist|and|or|in|from|by|that|which|are|were)$/i, '')
-    .replace(new RegExp(`(?<=\\S\\s+\\S+)\\s+(?:research\\s+)?(?:papers|articles|publications|studies|literature)$`, 'i'), '').replace(/^(?:the\s+)?(?:effects?|impacts?|role|influence)\s+of\s+/i, '').replace(/^(?:the|how|whether|why)\s+(?=\S+\s*)/, '').replace(/^(?:the\s+)?(?:original|seminal|first|landmark|foundational|classic)\s+(.+?)\s+(?:research\s+)?(?:paper|article|publication|study)$/i, '$1').trim();
+    .replace(new RegExp(`(?<=\\S\\s+\\S+)\\s+(?:research\\s+)?(?:papers|articles|publications|studies|literature)$`, 'i'), '').replace(/^(?:the\s+)?(?:effects?|impacts?|role|influence)\s+of\s+|^(?:the\s+)?(?:link|relationship|association|connection|correlation)s?\s+between\s+/i, '').replace(/^(?:the|how|whether|why)\s+(?=\S+\s*)/, '').replace(/^(?:the\s+)?(?:original|seminal|first|landmark|foundational|classic)\s+(.+?)\s+(?:research\s+)?(?:paper|article|publication|study)$/i, '$1').trim();
   return t;
 }
 
@@ -106,14 +112,18 @@ const EMPTY = new Set('a an the of on in to for from by with and or not is are w
 /** The words of the topic that a paper on it has to share. */
 export const keyWords = (topic) => { const seen = new Set(); return words(topic).filter((w) => !EMPTY.has(w) && (w.length > 1 || /\d/.test(w)) && !seen.has(stem(w)) && seen.add(stem(w))).slice(0, 10); };
 
+/** A title given in quotation marks: "An Integrated Process For Purification Of Lysozyme". */
+export const quotedTitle = (q) => [...q.matchAll(/["“]([^"”]{12,300})["”]/g)].map((m) => m[1].replace(/[.,;:]+$/, '').trim()).filter((t) => t.split(/\s+/).length >= 4).sort((a, b) => b.length - a.length)[0] ?? null;
+
 export function readAsk(question, now = new Date().getFullYear()) {
   const q = String(question).replace(/\s+/g, ' ').trim();
   const author = authorIn(q), journal = journalIn(q);
-  const topic = topicOf(q, { author, journal });
+  const title = quotedTitle(q);
+  const topic = title ?? topicOf(q, { author, journal });
   const n = q.match(new RegExp(`\\b(?:top|find|list|give(?: me)?|show(?: me)?|name|cite|least|to|recommend|suggest|the|provide|return|identify|need|want|for)?\\s*${N}\\s+(?:(?!years?|months?|decades?)[\\w-]+\\s+){0,5}?${PAPER}\\b`, 'i'));
   const single = !n && /\b(?:the|which|what|a|an)\s+(?:\w+\s+){0,3}(?:paper|article|publication|study|preprint)\b(?!s)/i.test(q);
   return {
-    question: q, topic, words: keyWords(topic), author, journal, ...years(q, now), kind: kindIn(q),
+    question: q, title, topic, words: keyWords(topic), author, journal, ...years(q, now), kind: kindIn(q),
     doi: doiIn(q), pmid: pmidIn(q), arxiv: arxivIn(q),
     count: Math.min(Math.max(n ? num(n[1]) ?? 5 : 5, 1), 10), asked: n ? num(n[1]) : null, single,
     // the paper that began something is old and much cited; "most cited" asks for the count alone

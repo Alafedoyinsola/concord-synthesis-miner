@@ -52,6 +52,8 @@ export async function request(source, url, opts = {}) {
     } catch (err) {
       if (err instanceof UpstreamError && !String(err.message).match(/HTTP 5|HTTP 429|HTTP 400/)) throw err;
       lastErr = err instanceof UpstreamError ? err : new UpstreamError(source, err.name === 'AbortError' ? 'timed out' : err.message);
+      // a long wait is not worth doubling; a quick failure is
+      if (opts.slowOnce && err.name === 'AbortError') throw lastErr;
     }
   }
   throw lastErr;
