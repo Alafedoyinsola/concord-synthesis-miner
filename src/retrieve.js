@@ -326,6 +326,6 @@ export async function retrieve(asked) {
   if (!ask.aspects?.length && best.length) best = everyPart(best, pool, ask);
   // the trials and reviews the question names come first, whatever their age
   const named = ask.question ? await get('Europe PMC', () => namedPapers(ask.question, asked.concepts)) : [];
-  if (named.length) best = [...named, ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
+  if (named.length) best = [...named.map((p) => ({ ...p, named: true })), ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
   return { papers: await withDetails(best.slice(0, MAX_SOURCES), ask.details), read, failed };
 }
