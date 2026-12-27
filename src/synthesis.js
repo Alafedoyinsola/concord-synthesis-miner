@@ -99,6 +99,9 @@ export function checkDraft(draft, papers, question = '') {
 /** Is what the check removed worth a second model request? */
 export const needsCorrection = (c) => c.dropped.length > 0 && (c.lostOpening || !(c.kept >= 3 && cited(c.text).size >= 2) || (c.dropped.length >= 2 && c.dropped.length * 2 >= c.kept));
 
+/** Did the check remove a sentence on a trial or review the question asks about by name? */
+export const lostNamed = (c, papers) => c.dropped.some((s) => [...s.matchAll(/\[(\d+)\]/g)].some((m) => papers[m[1] - 1]?.named));
+
 const cited = (text) => new Set([...text.matchAll(/\[([\d\s,–-]+)\]/g)].flatMap((m) => m[1].match(/\d+/g).map(Number)));
 
 async function draft(ask, papers, first = null) {
@@ -277,11 +280,11 @@ async function build(input) {
       let c = checkDraft(text, papers, ask.question);
       // the correction costs a second model request (a daily quota), so only when the first draft cannot stand
       // or has lost its opening sentence, which holds the direct answer, or much of its body
-      if (needsCorrection(c) && Date.now() - t0 < 24000) {
+      if ((needsCorrection(c) || lostNamed(c, papers)) && Date.now() - t0 < 24000) {
         // one chance to correct what the check rejected; the corrected text is checked just the same
         try {
           const again = checkDraft(withoutInference(await draft(ask, papers, { text, dropped: c.dropped })), papers, ask.question);
-          if (again.kept > c.kept || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
+          if (again.kept > c.kept || (lostNamed(c, papers) && !lostNamed(again, papers) && again.kept >= 3) || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
         } catch (err) { console.error('correction failed:', err.message); }
       }
       removed = c.dropped.length;

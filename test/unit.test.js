@@ -650,3 +650,10 @@ test('a change in a quantity is searched under the quantity', async () => {
   assert.deepEqual(withQuantity(['risk reduction']), ['risk reduction']);
   assert.deepEqual(withQuantity(['mortality', 'death']), ['mortality', 'death']);
 });
+
+test('a removed sentence on a named source asks for a rewrite', async () => {
+  const { lostNamed } = await import('../src/synthesis.js');
+  const papers = [{ named: true }, {}];
+  assert.equal(lostNamed({ dropped: ['The review found 0.31 [1].'] }, papers), true);
+  assert.equal(lostNamed({ dropped: ['Another found 0.31 [2].'] }, papers), false);
+});
