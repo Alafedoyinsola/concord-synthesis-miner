@@ -11,6 +11,10 @@
 //                 before the main provider's smaller models
 //   LLM2_BASE_URL its API root, default Google Gemini's OpenAI-compatible endpoint
 //   LLM2_MODEL    its model ids, comma-separated, tried in turn; default gemini-3.5-flash-lite,gemini-3.8-flash
+//   LLM3_API_KEY  a third provider's key: the main model again from another host, asked right after the
+//                 main provider and before the second one
+//   LLM3_BASE_URL its API root, default https://api.cerebras.ai/v1
+//   LLM3_MODEL    its model id, default gpt-oss-120b
 
 const env = () => ({
   key: process.env.LLM_API_KEY?.trim(),
@@ -25,16 +29,27 @@ const second = () => {
   return (process.env.LLM2_MODEL?.trim() || 'gemini-3.5-flash-lite,gemini-3.8-flash').split(',').map((x) => x.trim()).filter(Boolean).map((model) => ({ key, model, base }));
 };
 
-/** Startup check of the second provider's key: lists its models, which uses no request allowance. */
+const third = () => {
+  const key = process.env.LLM3_API_KEY?.trim();
+  if (!key) return [];
+  return [{ key, model: process.env.LLM3_MODEL?.trim() || 'gpt-oss-120b', base: (process.env.LLM3_BASE_URL?.trim() || 'https://api.cerebras.ai/v1').replace(/\/+$/, '') }];
+};
+
+/** Startup check of the other providers' keys: lists their models, which uses no request allowance. */
 export async function checkSecond() {
-  const all = second();
+  const more = third();
+  const reports = await Promise.all([checkProvider('second', second()), ...(more.length ? [checkProvider('third', more)] : [])]);
+  return reports.join('; ');
+}
+
+async function checkProvider(name, all) {
   const [s] = all;
-  if (!s) return 'second AI provider: not set';
+  if (!s) return `${name} AI provider: not set`;
   const host = new URL(s.base).host;
   try {
     const r = await fetch(`${s.base}/models`, { headers: { authorization: `Bearer ${s.key}` }, signal: AbortSignal.timeout(15000) });
-    return `second AI provider: ${host} ${all.map((x) => x.model).join(', ')}, ${r.ok ? 'key accepted' : `key check failed with HTTP ${r.status}`}`;
-  } catch (err) { return `second AI provider: ${host} ${s.model}, not reached (${err.name})`; }
+    return `${name} AI provider: ${host} ${all.map((x) => x.model).join(', ')}, ${r.ok ? 'key accepted' : `key check failed with HTTP ${r.status}`}`;
+  } catch (err) { return `${name} AI provider: ${host} ${s.model}, not reached (${err.name})`; }
 }
 
 export const llmEnabled = () => Boolean(env().key && env().model);
@@ -66,10 +81,12 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000, ligh
   const t0 = Date.now();
   const left = () => timeoutMs - (Date.now() - t0);
   const main = { key, model, base };
-  const other = second();
+  const same = third();
+  const other = [...same, ...second()];
   const chain = [main, ...other, ...fallbackModels(base, model).map((m) => ({ ...main, model: m }))];
   const ready = chain.filter((p) => !skip(p.model));
-  if (light && ready.length > 1 && ready[0] === main && (remaining.get(model) ?? Infinity) < LOW) {
+  // (the third provider allows few requests a minute, so small jobs leave it alone too)
+  if (light && ready.length > 1 && (same.includes(ready[0]) || (ready[0] === main && (remaining.get(model) ?? Infinity) < LOW))) {
     // Groq's own smallest model is the quickest stand-in; the larger one is kept for writing answers too
     ready.push(ready.shift());
     const quick = ready.findLastIndex((p) => p.key === key && p.base === base && p.model !== model);
@@ -124,7 +141,7 @@ async function complete({ model, key, base }, messages, { timeoutMs, maxTokens }
     const res = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, temperature: 0, max_tokens: room(model, maxTokens), ...effort(model) }),
+      body: JSON.stringify({ model, messages, temperature: 0, [/cerebras/.test(base) ? 'max_completion_tokens' : 'max_tokens']: room(model, maxTokens), ...effort(model) }),
       signal: ctrl.signal,
     });
     const left = res.headers?.get?.('x-ratelimit-remaining-requests');
