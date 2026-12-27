@@ -6,7 +6,7 @@
 //   LLM_MODEL     the model id, as the provider names it
 //   LLM_BASE_URL  the API root, default https://api.groq.com/openai/v1
 //   LLM_FALLBACK_MODEL  used while LLM_MODEL is rate-limited (HTTP 429); on Groq the default is
-//                       openai/gpt-oss-20b, which has its own limits. "none" turns it off.
+//                       qwen/qwen3.8-27b, then openai/gpt-oss-20b, each with its own limits. "none" turns it off.
 //   LLM2_API_KEY  a second provider's key: asked when the main model fails or is out of requests,
 //                 before the main provider's smaller models
 //   LLM2_BASE_URL its API root, default Google Gemini's OpenAI-compatible endpoint
@@ -44,7 +44,7 @@ export const llmModel = () => lastModel ?? env().model;
 
 // Groq's free tier limits requests per model per day (100 for some models), so one fallback is not
 // enough: these are tried in turn, each with its own daily budget.
-const GROQ_CHAIN = ['openai/gpt-oss-20b', 'llama-3.3-70b-versatile'];
+const GROQ_CHAIN = ['qwen/qwen3.8-27b', 'openai/gpt-oss-20b'];
 const fallbackModels = (base, model) => {
   const f = process.env.LLM_FALLBACK_MODEL?.trim();
   const list = f ? (f === 'none' ? [] : f.split(',').map((x) => x.trim()).filter(Boolean)) : /groq\.com/.test(base) ? GROQ_CHAIN : [];
@@ -70,9 +70,9 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000, ligh
   const chain = [main, ...other, ...fallbackModels(base, model).map((m) => ({ ...main, model: m }))];
   const ready = chain.filter((p) => !skip(p.model));
   if (light && ready.length > 1 && ready[0] === main && (remaining.get(model) ?? Infinity) < LOW) {
-    // Groq's own smaller model is the quickest stand-in
+    // Groq's own smallest model is the quickest stand-in; the larger one is kept for writing answers too
     ready.push(ready.shift());
-    const quick = ready.findIndex((p) => p.key === key && p.base === base && p.model !== model);
+    const quick = ready.findLastIndex((p) => p.key === key && p.base === base && p.model !== model);
     if (quick > 0) ready.unshift(...ready.splice(quick, 1));
   }
   let last = null;
@@ -110,7 +110,8 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000, ligh
 }
 
 // reasoning models: little hidden reasoning, so the answer comes quickly and is not cut short
-const effort = (model) => (/gpt-oss|gemini/.test(model) ? { reasoning_effort: 'low' } : {});
+// (qwen would otherwise put its reasoning into the answer)
+const effort = (model) => (/gpt-oss|gemini/.test(model) ? { reasoning_effort: 'low' } : /qwen3\.8/.test(model) ? { reasoning_effort: 'low', reasoning_format: 'hidden' } : {});
 
 // Gemini's hidden reasoning counts too and can use up a short allowance before the answer is written.
 // Groq holds the allowance against its per-minute limit, so there it stays as asked.
