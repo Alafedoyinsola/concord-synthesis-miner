@@ -180,7 +180,8 @@ const HARD = /\b(?:algorithm|neural|learning|network|transformer|language models
 
 export async function find(ask) {
   if (ask.doi || ask.pmid || ask.arxiv) return { ...(await byId(ask)), groups: [], exact: true };
-  const guess = plan(ask);
+  // an author with no subject needs no rewording: the model would offer the name as the subject
+  const guess = ask.topic || !ask.author ? plan(ask) : Promise.resolve(null);
   if (!ask.topic && !ask.author) { if (!(await guess)?.query) throw new InputError('the request names no topic, author or paper to search for'); }
   const limits = [];
   if (ask.from || ask.to) limits.push(`publication_year:${ask.from ?? ''}-${ask.to ?? ''}`);
@@ -201,6 +202,9 @@ export async function find(ask) {
   jobs.push(['OpenAlex', async () => { const g = await guess; return g?.query && squash(g.query) !== squash(topic) ? openAlex({ query: g.query + kindWords, filters: limits }) : []; }]);
   // titles it remembers are looked up: only one that the index really holds is used
   jobs.push(['OpenAlex', async () => { const g = await guess; return (await Promise.all((g?.titles ?? []).map(async (t) => (await openAlex({ title: t, sort: 'cited_by_count:desc', size: 5 }).catch(() => [])).find((x) => sameTitle(x.title, t))))).filter(Boolean).map((x) => ({ ...x, known: true })); }]);
+  // a request that is nothing but a title is looked up word for word, however long it is
+  const bare = words(ask.topic).length > 2 && (ask.title || squash(ask.topic) === squash(ask.question));
+  if (bare) jobs.push(['OpenAlex', async () => (await openAlex({ title: ask.topic, sort: 'cited_by_count:desc', size: 5 })).filter((x) => sameTitle(x.title, ask.topic))]);
   const yearsPm = ask.from || ask.to ? ` AND ${ask.from ?? 1800}:${ask.to ?? 3000}[dp]` : '';
   const TYPE = { 'meta-analysis': ' AND meta-analysis[pt]', 'systematic review': ' AND systematic[sb]', 'randomised trial': ' AND randomized controlled trial[pt]', review: ' AND review[pt]' };
   const by = ask.author ? ` AND ${surname(ask.author)} ${words(ask.author)[0][0]}[au]` : '';

@@ -99,3 +99,20 @@ test('a dropped connection is tried again', async () => {
   globalThis.fetch = async (u) => { if (!/raw_author_name/.test(String(u))) return new Response('{"results":[]}'); if (!n++) throw new TypeError('fetch failed'); return new Response(JSON.stringify({ meta: { count: 1 }, results: [paper] })); };
   try { assert.deepEqual((await academicSearch({ query: 'What papers has Zed Dropped written since 2020?' })).paper_titles, ['Learning with Retries']); assert.equal(n, 2); } finally { globalThis.fetch = real; }
 });
+
+test('the model\'s wording never replaces an author or a full title', async () => {
+  const real = globalThis.fetch, was = { ...process.env };
+  Object.assign(process.env, { LLM_API_KEY: 'stand-in', LLM_MODEL: 'stand-in', LLM_BASE_URL: 'https://llm.test/v1' });
+  const long = 'Operative Risiken und Haftungsgefahren der Endoprothetik des Hüftgelenks Teil Zwei';
+  const make = (title, who) => ({ id: `https://openalex.org/${title.length}`, title, publication_year: 2022, type: 'article', cited_by_count: 3, authorships: [{ author: { display_name: who }, raw_author_name: who }] });
+  globalThis.fetch = async (u, o) => {
+    const url = decodeURIComponent(String(u));
+    if (url.includes('llm.test')) { const q = JSON.parse(o.body).messages.at(-1).content; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(/Quill/.test(q) ? { query: 'Ann Quill', wordings: [['ann quill']], titles: [] } : { query: 'hip replacement liability', wordings: [['hip replacement'], ['liability']], titles: [] }) } }] })); }
+    const hits = /title\.search:Operative Risiken und Haftungsgefahren der Endoprothetik des/.test(url) ? [make(long, 'Gunnar M')] : /raw_author_name/.test(url) && !/[?&]search=/.test(url) ? [make('On Something Else Entirely', 'Ann Quill')] : [];
+    return new Response(JSON.stringify({ meta: { count: hits.length }, results: hits }));
+  };
+  try {
+    assert.deepEqual((await academicSearch({ query: 'What papers has Ann Quill written since 2020?' })).paper_titles, ['On Something Else Entirely']);
+    assert.equal((await academicSearch({ query: long })).paper_titles[0], long);
+  } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; }
+});
