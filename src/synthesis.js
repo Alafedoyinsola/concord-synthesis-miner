@@ -4,7 +4,7 @@
 // quotes the studies' own conclusions instead.
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
-import { forAgainst, listedAspects, readQuestion, spellings, topicOnly, withoutAspects, withoutTask } from './question.js';
+import { forAgainst, listedAspects, readQuestion, spellings, topicOnly, withoutAspects, withoutTask, withQuantity } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { answerGiven, givenStudies } from './given.js';
@@ -157,7 +157,7 @@ async function plan(ask) {
       { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700, light: true });
-    const all = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length).map(withoutBroad).map(spellings);
+    const all = planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
     const listed = listedAspects(ask.question);
     const main = withoutTask(withoutAspects(ask.question, all));
     const c = listed.length || forAgainst(ask.question) ? topicOnly(ask.question, main, listed.length > 0) : main;

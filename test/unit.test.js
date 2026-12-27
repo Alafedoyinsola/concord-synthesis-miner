@@ -634,3 +634,19 @@ test('the case for and against a remedy is searched by what it remedies, its cos
   assert.deepEqual(listedAspects('Is nuclear energy a solution to climate change?'), []);
   assert.deepEqual(listedAspects('What are the main arguments for and against implementing a four-day work week, based on recent research?'), []);
 });
+
+test('the trials and reviews a question names are read from it', async () => {
+  const { namedSources } = await import('../src/named.js');
+  assert.deepEqual(namedSources('What do the Medical Research Council trial and the Cochrane review say?'), { cochrane: true, trials: ['Medical Research Council'] });
+  assert.deepEqual(namedSources('What do the PREDIMED and Lyon Diet Heart studies show?').trials, ['PREDIMED', 'Lyon Diet Heart']);
+  assert.deepEqual(namedSources("What does the Women's Health Initiative trial say about hormones?").trials, ["Women's Health Initiative"]);
+  for (const q of ['What do European studies say about SGLT2 inhibitors?', 'Synthesize recent studies on Vitamin D and COVID-19 mortality.', 'Across the studies below, what is the picture?']) assert.deepEqual(namedSources(q), { cochrane: false, trials: [] }, q);
+});
+
+test('a change in a quantity is searched under the quantity', async () => {
+  const { withQuantity } = await import('../src/question.js');
+  assert.deepEqual(withQuantity(['emission reduction', 'reducing emissions'])[0], 'emissions');
+  assert.deepEqual(withQuantity(['blood pressure reduction']), ['blood pressure', 'blood pressure reduction']);
+  assert.deepEqual(withQuantity(['risk reduction']), ['risk reduction']);
+  assert.deepEqual(withQuantity(['mortality', 'death']), ['mortality', 'death']);
+});

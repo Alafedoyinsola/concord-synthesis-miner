@@ -2,7 +2,7 @@
 // Crossref for subjects they cover thinly. Every record keeps its abstract, because only text read here is cited.
 import { cached, getJson, getText } from '../http.js';
 
-const clean = (s) => String(s ?? '').replace(/\[Formula: see text\]/g, '').replace(/(×|\bx)\s*10\s*(?:<sup>|&lt;sup&gt;)?\s*[-−–]\s*(\d+)/g, '$1 10^-$2').replace(/&lt;(\/?(?:sub|sup|i|b|em|h4)\b[^&]*)&gt;/gi, '<$1>').replace(/<h4>(.*?)<\/h4>/gi, ' $1: ').replace(/<\/?(?:sub|sup|i|b|em)>/gi, '').replace(/<\/?[a-z][^>]*>/gi, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const clean = (s) => String(s ?? '').replace(/\b(tons?|tonnes?|Mt|Gt) of \[Formula: see text\]/g, '$1 of CO2').replace(/\[Formula: see text\]/g, '').replace(/(×|\bx)\s*10\s*(?:<sup>|&lt;sup&gt;)?\s*[-−–]\s*(\d+)/g, '$1 10^-$2').replace(/&lt;(\/?(?:sub|sup|i|b|em|h4)\b[^&]*)&gt;/gi, '<$1>').replace(/<h4>(.*?)<\/h4>/gi, ' $1: ').replace(/<\/?(?:sub|sup|i|b|em)>/gi, '').replace(/<\/?[a-z][^>]*>/gi, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const kindOf = (types, title) => {
   const t = `${types.join(' ')} ${title}`.toLowerCase();
   if (/retract/.test(types.join(' ').toLowerCase()) || /^\s*(?:retracted|withdrawn)\b/i.test(title)) return 'retracted';

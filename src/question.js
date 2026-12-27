@@ -148,3 +148,14 @@ export function readQuestion(question) {
     ...yearLimits(q), peerReviewed: /\bpeer[- ]reviewed\b/i.test(q), latest: /\b(?:latest|newest|most recent|recent)\b/i.test(q),
     details: /\b(?:dois?|citation counts?|times cited|number of citations|venues?)\b/i.test(q), leading: /\b(?:leading|landmark|seminal|influential|(?:most|highly)[- ]cited|top[- ]cited)\b/i.test(q), recent: /\b(?:latest|recent|newest|current|since 20\d\d|202[4-9])\b/i.test(q) };
 }
+
+/** "emission reduction" is found under "emissions": titles name the quantity and the change apart. */
+export function withQuantity(group) {
+  const quantity = [];
+  for (const t of group) {
+    const m = t.match(/^(?:reduc(?:ing|ed|tion of|tion in)|lower(?:ing|ed)|cut(?:ting)?|decreas(?:ing|e in)) (.+)$/)?.[1] ?? t.match(/^(.+) (?:reductions?|abatement|mitigation|decreases?|cuts)$/)?.[1];
+    if (m && !/^(?:risks?|costs?|harm|pain|stress|noise|dose|time|weight)$/.test(m)) for (const x of [m, /^emission$/.test(m) ? 'emissions' : null]) if (x && !quantity.includes(x)) quantity.push(x);
+  }
+  // the searches that take one term per concept use the first: the quantity finds more than the change in it
+  return [...new Set([...quantity.sort((a, b) => b.endsWith('s') - a.endsWith('s')), ...group])].slice(0, 9);
+}

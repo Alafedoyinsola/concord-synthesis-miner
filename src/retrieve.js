@@ -1,6 +1,7 @@
 // Chooses which studies to read: on topic first, then stronger designs, then citations and recency.
 import { UpstreamError } from './http.js';
 import { stem, words } from './question.js';
+import { namedPapers, namedSources } from './named.js';
 import { arxiv, crossref, europePmc, nistDocument, nistIds, openAlex, publicationDetails, pubMed } from './sources/papers.js';
 
 const DESIGN = { 'systematic review or meta-analysis': 3, 'randomised trial': 2, review: 1.5, study: 1, preprint: 0.5 };
@@ -43,6 +44,7 @@ export function asMeasured(title, concepts) {
   return new RegExp(`\\b${M}(?: [\\w-]+){0,3} (?:${ts})(?![\\w-])|\\b(?:${ts})(?: [\\w-]+){0,2} ${M}\\b`, 'i').test(title);
 }
 
+const EFFECT_REVIEW = /\b(?:effective\w*|efficacy)\b/i;
 // a title about causes: preferred when the question asks what drives something
 const CAUSE_TITLE = /\b(?:drivers?|driving|causes?|causal|determinants?|attribut\w*|contribut\w*|sources?|anthropogenic|emissions?|forcing|mechanisms?|factors?)\b/i;
 
@@ -99,7 +101,9 @@ export function rank(papers, { concepts, recent, leading, causeOf, from, to, pee
         + (economy ? Math.log10(1 + p.cites) * 1.2 - (MEDICAL.test(`${p.title} ${p.journal ?? ''}`) ? 8 : 0) : 0)
         + (place && coverage([place], `${p.title} ${p.abstract}`) ? 3 : 0)
         - (p.repository && !p.cites && p.kind !== 'preprint' ? 2 : 0) - (/zenodo/i.test(p.journal ?? '') && !p.cites ? 3 : 0); // self-deposited and cited by nobody
-      return { ...p, inTitle, inAll, score };
+      // "ex-post evaluations on the effectiveness of X": a review of what X achieves need not name the outcome in its title
+      const onEffect = concepts.length === 2 && inAll === 1 && inTitle === 0.5 && p.kind === 'systematic review or meta-analysis' && EFFECT_REVIEW.test(p.title) && EFFECT_REVIEW.test(question ?? '') && coverage(concepts.slice(0, 1), p.title) === 1;
+      return { ...p, inTitle: onEffect ? 1 : inTitle, inAll, score: score + (onEffect ? 3 : 0) };
     })
     .sort((a, b) => b.score - a.score)
     // "what drives X": titles naming causes, when there are enough of them
@@ -233,7 +237,7 @@ const MARKERS = /\b(?:plasma|serum|biomarkers?|metabolit\w*|immunomodulat\w*|rat
 const FAMILIES = [['cardiovascular disease', 'cardiovascular events', 'cardiovascular complications', 'cardiovascular outcomes', 'coronary heart disease', 'myocardial infarction', 'stroke'], ['mortality', 'death', 'survival'], ['fracture', 'fractures'], ['dementia', 'cognitive decline', "alzheimer's disease"]];
 /** An outcome's terms with the other names main trials use for it. */
 export const widerOutcome = (g) => { const f = FAMILIES.find((x) => g.some((t) => x.includes(t) || (/cardiovascular|coronary/.test(t) && x[0].startsWith('cardio')))); return f ? [...new Set([g[0], ...f])].slice(0, 7) : g; };
-export const wantsTrials = ({ question = '', aspects }) => !aspects?.length && RECONCILE.test(question) && HEALTH_TOPIC.test(question);
+export const wantsTrials = ({ question = '', aspects }) => !aspects?.length && (RECONCILE.test(question) || namedSources(question).trials.length > 0) && HEALTH_TOPIC.test(question);
 const HEALTH_TOPIC = /\b(?:cardi\w*|heart|strokes?|mortality|cancers?|diabet\w*|patients?|diseases?|depression|dementia|infections?|blood pressure|cholesterol|weight loss|fractures?|diets?|vitamins?|drugs?|therap\w*|treatments?|vaccin\w*|supplement\w*|events)\b/i;
 /** The best reviews with up to two landmark trials beside them, placed third and fourth so that they are read. */
 export function withTrials(papers, trials, ask) {
@@ -320,5 +324,8 @@ export async function retrieve(asked) {
   }
   best = varied(best, ask);
   if (!ask.aspects?.length && best.length) best = everyPart(best, pool, ask);
+  // the trials and reviews the question names come first, whatever their age
+  const named = ask.question ? await get('Europe PMC', () => namedPapers(ask.question, asked.concepts)) : [];
+  if (named.length) best = [...named, ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
   return { papers: await withDetails(best.slice(0, MAX_SOURCES), ask.details), read, failed };
 }
