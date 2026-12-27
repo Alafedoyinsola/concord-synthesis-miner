@@ -605,7 +605,7 @@ test('a question that lists aspects is searched on its own topic', async () => {
 test('what kind of answer is wanted is not a concept, and numbers are searched in both spellings', async () => {
   const { withoutTask, spellings } = await import('../src/question.js');
   const w = ['four-day work week'];
-  assert.deepEqual(withoutTask([w, ['arguments'], ['economic research']]), [w]);
+  assert.deepEqual(withoutTask([w, ['arguments'], ['economic research'], ['sociological impact']]), [w]);
   assert.deepEqual(withoutTask([['clinical trials']]), [['clinical trials']]);
   assert.deepEqual(spellings(w), ['four-day work week', '4-day work week', '4-day workweek', 'four-day workweek']);
   assert.deepEqual(spellings(['coffee', 'caffeine']), ['coffee', 'caffeine']);

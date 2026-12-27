@@ -73,7 +73,7 @@ export function listedAspects(question) {
   return items.length >= 2 && items.length <= 5 && items.every((x) => x.split(/\s+/).length <= 3) ? items.slice(0, 3).map((x) => [x]) : [];
 }
 
-const TASK_TERM = /^(?:(?:main|key)\s+)?(?:arguments?|pros|cons|debates?|benefits|drawbacks|advantages|disadvantages|evidence|verdicts?|consensus|trials?|reviews?|(?:[a-z]+\s+){0,2}(?:research|studies|literature|reports?|evidence|reviews|trials))$/i;
+const TASK_TERM = /^(?:(?:main|key)\s+)?(?:arguments?|pros|cons|debates?|benefits|drawbacks|advantages|disadvantages|evidence|verdicts?|consensus|trials?|reviews?|(?:[a-z]+\s+){0,2}(?:research|studies|literature|reports?|evidence|reviews|trials)|(?:socio-?)?(?:economic|social|sociological|societal|overall)\s+(?:impacts?|effects?|implications?|consequences?|aspects?|factors?))$/i;
 /** Concepts without those that only say what kind of answer or source is wanted ("arguments", "economic research"). */
 export const withoutTask = (concepts) => { const kept = concepts.filter((c) => !TASK_TERM.test(c[0])); return kept.length ? kept : concepts; };
 
