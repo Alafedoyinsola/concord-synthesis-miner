@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answerNational, contrast, readNational } from '../src/national.js';
+import { answerNational, contrast, readNational, releaseIn } from '../src/national.js';
 
 const Q = 'Synthesize the male and female demographic records for Sao Tome and Principe over 2000 to 2020, with input values and a computed difference-of-differences.';
 
@@ -34,5 +34,29 @@ test('the answer shows inputs, changes and the result, and names its source', as
     assert.match(a.answer, /\(\+36,717\) − \(\+36,700\) = \+17/);
     assert.equal(a.data[0].difference_of_differences, 17);
     assert.equal(a.sources.length, 2);
+  } finally { globalThis.fetch = real; }
+});
+
+test('other wordings of the same request are understood, and a release date is not a year asked about', () => {
+  const r = readNational('Can you summarize the male and female observations for our research table? Summarize what the two WDI longevity series show for Suriname between 2000 and 2020, including the change in their sex gap. Use the World Bank WDI release dated 2026-10-08.');
+  assert.deepEqual([r.from, r.to, r.split, r.series[0].name], [2000, 2020, ['m', 'f'], 'life expectancy at birth']);
+  for (const [q, name] of [
+    ['From the October 2026 release of WDI, how did the gender gap in youth unemployment in Fiji change from 2005 to 2019?', 'youth unemployment (ages 15-24, ILO modelled)'],
+    ['Tabulate female and male survival to age 65 in Nepal, 1990 and 2015, with the change in the gap', 'survival to age 65'],
+    ['Report the urban and rural open defecation figures for India for 2000 and 2020', 'open defecation'],
+  ]) { const x = readNational(q); assert.equal(x?.series[0].name, name, q); assert.ok(x.to <= 2020, q); }
+  assert.equal(readNational('What does research say about the gender gap in longevity between 2000 and 2020?'), null);
+});
+
+test('a named release is read from the archive', async () => {
+  assert.deepEqual(['Use the WDI release dated 2026-10-08.', 'From the October 2026 release of WDI', 'between 2000 and 2020'].map(releaseIn), ['202610', '202610', null]);
+  const real = globalThis.fetch, urls = [];
+  const point = (y, value) => ({ variable: [{ concept: 'Time', id: `YR${y}`, value: String(y) }], value });
+  globalThis.fetch = async (u) => { urls.push(String(u)); return new Response(JSON.stringify(/sources\/57/.test(String(u)) ? { source: { data: /MA/.test(String(u)) ? [point(2000, 60), point(2020, 65)] : [point(2000, 66), point(2020, 73)] } } : [{}, [{ id: 'STP', name: 'Sao Tome and Principe', region: { value: 'Africa' } }]])); };
+  try {
+    const a = await answerNational('Compare male and female life expectancy figures for Sao Tome and Principe, 2000 to 2020, using the WDI release dated 2026-10-08.');
+    assert.match(a.answer, /went from 6 to 8 years, so it widened by 2 years/);
+    assert.match(a.answer, /October 2026 release.*the one asked for/);
+    assert.ok(urls.some((u) => u.includes('version/202610')));
   } finally { globalThis.fetch = real; }
 });
