@@ -663,3 +663,9 @@ test('trivia about a singer, a team or a quoted work is told from research at on
   for (const q of ['OU812 was the second album to feature a vocalist that also played what instrument in "Finish What Ya Started"?', 'The director of Testing Ground was born in what city?', 'The director of the film Jaws was born in what city?', 'The river that flows through Prague empties into which river?', 'What role did the lead of "Example Street" play in Other Avenue?', 'Example United signed a player who had won what award in 1998?']) assert.ok(asksFact(q), q);
   for (const q of ['What causes "long COVID"?', 'What treatments work for "brain fog"?', 'Does exercise reduce depression in adults?', 'What interventions reduce hospital readmission after heart failure?', 'What is known about "long COVID" and which treatments are effective?', 'Which antihypertensive drugs lower stroke incidence, and in what dose?', 'Is remote work linked to productivity, and in what sectors?', 'What do we know about how sleep and memory interact?']) assert.ok(!asksFact(q), q);
 });
+
+test('a time unit the cited study never gives is not passed on', async () => {
+  const { ownUnits } = await import('../src/units.js');
+  const ev = [{ title: 'A', text: 'The time for amelioration (MD = -15.84, 95% CI (-17.02, -14.66)) was better.' }, { title: 'B', text: 'Colds were 1.3 days shorter. Mean age was 61.4.' }];
+  assert.equal(ownUnits('Symptoms eased –15.84 days sooner [1]. Colds were 1.3 days shorter, at a mean age of 61.4 years [2].\nIt took 12 weeks [1].', ev), 'Symptoms eased –15.84 (unit not stated) sooner [1]. Colds were 1.3 days shorter, at a mean age of 61.4 years [2].\nIt took 12 weeks [1].');
+});

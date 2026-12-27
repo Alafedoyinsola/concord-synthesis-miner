@@ -7,6 +7,7 @@ import { chat, llmEnabled, llmModel } from './llm.js';
 import { forAgainst, listedAspects, readQuestion, spellings, topicOnly, withoutAspects, withoutTask, withQuantity } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
+import { ownUnits } from './units.js';
 import { answerGiven, givenStudies } from './given.js';
 import { answerNational } from './national.js';
 import { answerRecords, recordIds } from './registry.js';
@@ -303,7 +304,7 @@ async function build(input) {
         const full = [...new Set([...order, ...[...expanded.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1]))])].sort((a, b) => a - b);
         used = full.map((n) => papers[n - 1]);
         body = expanded.replace(/\[(\d+)\]/g, (_, n) => `[${full.indexOf(Number(n)) + 1}]`);
-        body = markInsignificant(body);
+        body = markInsignificant(ownUnits(body, used.map((p) => ({ title: p.title, text: p.abstract ?? '' }))));
         method = 'model';
       }
     } catch (err) { console.error('synthesis draft failed:', err.message); }
