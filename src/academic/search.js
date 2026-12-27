@@ -134,7 +134,9 @@ export function order(papers, ask, groups, now = new Date().getFullYear()) {
   // a paper on half the subject is not on the subject; the bar drops only when nothing clears it
   let kept = scored.filter((x) => x.p.known || x.p.exact || x.inAll === 1);
   if (kept.length < Math.min(3, ask.count)) kept = scored.filter((x) => x.p.known || x.p.exact || x.inAll >= 0.6);
-  kept.sort((a, b) => b.n - a.n);
+  // the very paper named stands first, however little known; a short subject may also be some book's title
+  const named = (x) => Number(Boolean(x.p.exact && (ask.title || ask.single || words(ask.topic).length > 5)));
+  kept.sort((a, b) => named(b) - named(a) || b.n - a.n);
   if (ask.cited && !ask.first) {
     // "most cited" is a fact to be sorted by, among papers whose title is on the subject
     const on = kept.filter((x) => x.p.known || x.inTitle >= (groups.length > 2 ? 0.66 : 1));

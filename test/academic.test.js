@@ -116,3 +116,11 @@ test('the model\'s wording never replaces an author or a full title', async () =
     assert.equal((await academicSearch({ query: long })).paper_titles[0], long);
   } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL']) if (was[k] === undefined) delete process.env[k]; else process.env[k] = was[k]; }
 });
+
+test('the paper named by its full title stands first, however little known', () => {
+  const title = 'Haftung und Risiko bei einem Eingriff am Beispielgelenk';
+  const p = (over) => ({ title: 'x', abstract: '', cites: 0, year: 2020, journal: 'J', places: [0], type: 'article', ...over });
+  const famous = [1, 2, 3, 4, 5].map((n) => p({ title: `Hip replacement liability ${n}`, abstract: 'hip replacement liability', cites: 5000 }));
+  const named = p({ title, exact: true, known: true, year: 2007, places: [4] });
+  assert.equal(order([...famous, named], { topic: title, count: 5 }, [['hip replacement'], ['liability']])[0].title, title);
+});
