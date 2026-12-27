@@ -617,3 +617,12 @@ test('arguments for and against something are not narrowed to a part the questio
   assert.deepEqual(topicOnly('Arguments for and against a four-day work week?', [w, ['employee productivity']], false), [w]);
   assert.deepEqual(topicOnly('Arguments for and against screen limits for children?', [['screen limits'], ['children']], false), [['screen limits'], ['children']]);
 });
+
+test('a draft that loses much of its body is corrected, one that loses a sentence is not', async () => {
+  const { needsCorrection } = await import('../src/synthesis.js');
+  const c = { text: 'A [1]. B [2]. C [1].', kept: 3, lostOpening: false };
+  assert.equal(needsCorrection({ ...c, dropped: ['x', 'y'] }), true);
+  assert.equal(needsCorrection({ ...c, dropped: ['x'] }), false);
+  assert.equal(needsCorrection({ ...c, dropped: [] }), false);
+  assert.equal(needsCorrection({ ...c, kept: 6, dropped: ['x', 'y'] }), false);
+});
