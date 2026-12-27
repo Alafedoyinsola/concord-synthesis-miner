@@ -32,7 +32,7 @@ export function passage(text, question, max = 2600, name = null) {
 export const nameIn = (q) => (String(q).match(/\b\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|the|de|van|von|da|and|&|for|in)\s+){0,2}\p{Lu}[\p{L}\d'’-]*)+/gu) ?? [])
   .map((n) => n.replace(/^(?:The|A|An|In|Who|What|Which|When|Where|Was|Is|Did|Does)\s+(?:of\s+)?/, '')).filter((n) => /\s/.test(n)).sort((a, b) => b.length - a.length)[0] ?? null;
 
-const RESEARCH = /\b(?:stud(?:y|ies)|research\w*|evidence|literature|papers?|findings?|trials?|meta-?analys\w*|synthesi\w*|summari\w*|reviews?|effects?|impacts?|affects?|associat\w*|compar\w*|risks?|reconcile|efficacy|effective\w*|consensus)\b/i;
+const RESEARCH = /\b(?:stud(?:y|ies)|research\w*|evidence|literature|papers?|findings?|trials?|meta-?analys\w*|synthesi\w*|summari\w*|reviews?|effects?|impacts?|affects?|associat\w*|compar\w*|risks?|reconcile|efficacy|effective\w*|consensus|arguments?|pros and cons|(?:dis)?advantages?|benefits?|drawbacks?|debates?|recent reports?|reports? from)\b/i;
 const YESNO = /^\s*(?:is|are|was|were|do|does|did|has|have|had|can|could)\s+/i;
 // "Which magazine was started first, A or B?"
 const WHICH = /\b(?:which|who|what)\b.*\b(?:first|last|earlier|later|older|younger|oldest|newer|larger|smaller|bigger|longer|shorter|taller|higher|more|fewer|most|both|same|common)\b/i;

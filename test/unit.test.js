@@ -526,7 +526,7 @@ test('a question of fact is answered from the paragraphs that name what it asks 
 test('questions of fact are told from questions of research', async () => {
   const { asksFact } = await import('../src/facts.js');
   for (const q of ['The Distribution of Industry act was passed by a man who was prime minister when?', 'Who designed the Sydney Opera House?', 'In which year was the Treaty of Utrecht signed?']) assert.ok(asksFact(q), q);
-  for (const q of ['Synthesize the latest research findings on the impact of intermittent fasting on cognitive function.', 'What does research say about remote work and employee productivity?', 'What is the effect of Vitamin D on COVID-19 mortality?', 'Across the studies below, what is the overall picture on whether Mediterranean-style diets reduce cardiovascular events?', 'Is coffee good for longevity?']) assert.ok(!asksFact(q), q);
+  for (const q of ['Synthesize the latest research findings on the impact of intermittent fasting on cognitive function.', 'What does research say about remote work and employee productivity?', 'What is the effect of Vitamin D on COVID-19 mortality?', 'Across the studies below, what is the overall picture on whether Mediterranean-style diets reduce cardiovascular events?', 'Is coffee good for longevity?', 'What are the main arguments for and against the use of nuclear energy as a solution to climate change, based on recent reports from organizations like the IPCC and the IEA?', 'What are the advantages of Electronic Health Records?']) assert.ok(!asksFact(q), q);
 });
 
 test('a question asking to reconcile differing results reads the landmark trials beside the reviews', async () => {
