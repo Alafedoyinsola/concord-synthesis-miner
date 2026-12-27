@@ -45,7 +45,7 @@ const COMPUTE = /\bdifferences?[- ](?:of|in)[- ](?:the )?differences?\b|\bdiff[-
 const CAUSAL = /\b(?:effects?|impacts?|causes?|caused|drivers?|due to|because|policy|policies|reform|intervention|why)\b/;
 
 const OFFICIAL = /\bworld bank\b|\bwdi\b|\bworld development indicators\b/;
-const RELEASE = /\b(?:release|released|version|vintage|edition|update|updated|accessed|retrieved|published|as of|extract(?:ed)?)\b[^.;?]{0,24}?\b(?:19|20)\d\d(?:-\d\d-\d\d)?\b|\b(?:\d{1,2} )?(?:january|february|march|april|may|june|july|august|september|october|november|december) (?:\d{1,2},? )?(?:19|20)\d\d (?:release|version|vintage|edition|update)\b|\b(?:19|20)\d\d (?:release|version|vintage|edition|update)\b/g;
+const RELEASE = /\b(?:release|released|version|vintage|edition|update|updated|accessed|retrieved|published|as of|extract(?:ed)?)\b[^.;?]{0,24}?\b(?:19|20)\d\d(?:-\d\d-\d\d)?\b|\b(?:\d{1,2} )?(?:january|february|march|april|may|june|july|august|september|october|november|december) (?:\d{1,2},? )?(?:19|20)\d\d (?:[a-z']+ ){0,5}?(?:release|version|vintage|edition|update)\b|\b(?:19|20)\d\d (?:(?:world|bank|wdi|development|indicators|data|database|official) ){0,5}(?:release|version|vintage|edition|update)\b/g;
 
 /** What a question asks of national statistics: the years, the split and the series; null when it asks something else. */
 export function readNational(question) {
@@ -53,7 +53,10 @@ export function readNational(question) {
   // the day a release came out is not a year asked about, and "our research table" asks for no research
   const q = plain(question).replace(RELEASE, ' ').replace(/\b(?:19|20)\d\d-\d\d-\d\d\b/g, ' ').replace(/\b(?:our|my|the|a|this|your)\s+(?:research|study|literature|paper|review|article)\s+(?:table|note|brief|file|sheet|report|team|project|memo|appendix)\b/g, ' ');
   if ((!official && STUDIES.test(q)) || CAUSAL.test(q) || !COMPUTE.test(q)) return null;
-  const years = [...new Set((q.match(/\b(?:19[6-9]\d|20[0-4]\d)\b/g) ?? []).map(Number))].sort((a, b) => a - b);
+  let years = [...new Set((q.match(/\b(?:19[6-9]\d|20[0-4]\d)\b/g) ?? []).map(Number))].sort((a, b) => a - b);
+  // no figure exists yet for this year or later: beside two others, such a year dates something else
+  const past = years.filter((y) => y < new Date().getFullYear());
+  if (past.length >= 2) years = past;
   if (years.length < 2) return null;
   const at = (re) => { const i = q.search(re); return i < 0 ? null : i; };
   const m = at(/\b(?:males?|men|boys)\b/), f = at(/\b(?:females?|women|girls)\b/), u = at(/\burban\b/), r = at(/\brural\b/);
@@ -162,7 +165,7 @@ export async function answerNational(question) {
     const [hi, lo] = flip < 0 ? [B, A] : [A, B];
     const [g0, g1] = [r.gap0 * flip, r.gap1 * flip], d = Number((g1 - g0).toFixed(6));
     const kind = g1 < 0 ? `reversed (${hi} minus ${lo} changed by ${signed(d)})` : d === 0 ? 'did not change' : `${d > 0 ? 'widened' : 'narrowed'} by ${fmt(Math.abs(d))} ${unitOf(r)}`;
-    return `${r.s.name}: ${A} ${fmt(r.a0)} in ${r.y0} to ${fmt(r.a1)} in ${r.y1} (${signed(r.da)}), ${B} ${fmt(r.b0)} to ${fmt(r.b1)} (${signed(r.db)}); the gap (${hi} minus ${lo}) went from ${fmt(g0)} to ${signed(g1).replace('+', '')} ${unitOf(r)}, so it ${kind}`;
+    return `${read.indexOf(r) ? r.s.name.replace(/^./, (x) => x.toUpperCase()) : r.s.name}: ${A} ${fmt(r.a0)} in ${r.y0} to ${fmt(r.a1)} in ${r.y1} (${signed(r.da)}), ${B} ${fmt(r.b0)} to ${fmt(r.b1)} (${signed(r.db)}); the gap (${hi} minus ${lo}) went from ${fmt(g0)} to ${signed(g1).replace('+', '')} ${unitOf(r)}, so it ${kind}`;
   }).join('. ');
   const lead = `In ${where}, ${gapText}.\n\nFor ${where}, the difference-of-differences (${A} change minus ${B} change) is ${read.map((r) => `${signed(r.did)} ${r.s.unit.startsWith('%') ? 'percentage points' : r.s.unit} for ${r.s.name} (${r.y0} to ${r.y1})`).join('; ')}.`;
   const body = read.map((r) => {

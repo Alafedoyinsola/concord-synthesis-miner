@@ -60,3 +60,10 @@ test('a named release is read from the archive', async () => {
     assert.ok(urls.some((u) => u.includes('version/202610')));
   } finally { globalThis.fetch = real; }
 });
+
+test('a release named in other words neither moves the end year nor is lost', () => {
+  for (const q of ['From the October 2026 WDI release, tabulate urban and rural access to electricity in Kenya for 2000 and 2020 and the change in the gap.', 'Using the October 2026 World Bank World Development Indicators update, compare male and female life expectancy figures in Chad, 2000 and 2020', 'Male and female life expectancy series for Chad, 2000 to 2020 (WDI, updated 8 October 2026)']) {
+    const x = readNational(q); assert.deepEqual([x.from, x.to], [2000, 2020], q); assert.equal(releaseIn(q), '202610', q);
+  }
+  assert.equal(releaseIn('Compare male and female literacy figures in Chad from March 2004 to 2020 and give the change'), null);
+});
