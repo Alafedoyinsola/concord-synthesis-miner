@@ -44,8 +44,11 @@ export function pairIn(q) {
   return names.length > 1 ? names.slice(0, 4) : [];
 }
 /** A question of fact: asks who, when or where about something it names, and nothing about research. */
-export const asksFact = (q) => !RESEARCH.test(q) && (pairIn(q).length > 1 || Boolean(nameIn(q))
-  && /^\s*(?:who|whom|whose|when|where|(?:in|on|at|by|of|from)\s+(?:which|what)|which|what\s+(?:year|date|is|was|are|were|country|city|nationality|name))\b|\b(?:who|when|where|which|what(?:\s+(?:year|date|country|city|name))?)\s*\?\s*$|\b(?:man|woman|person|author|writer|director|actor|actress|politician|scientist|company|band|city|country|film|book|novel)\s+(?:who|that|which|whose|where)\b/i.test(q));
+// "a vocalist that also played what instrument", or anything asked about a work named in quotation marks
+const EMBEDDED = /\b(?:that|who|whom|which|whose|and|is|was|were|did|had|has)\s+(?:also\s+)?(?:\w+\s+){0,3}(?:what|which)\s+(?:\w+\s+){0,2}(?:instrument|role|position|character|team|club|band|label|record|genre|award|prize|sport|league|school|university|college|town|village|county|state|province|region|river|language|religion|party|office|title|occupation|profession|rank|war|battle|network|channel|magazine|newspaper|publisher|studio|airline|station|album|song|series|show|year|decade|century|month|day|nationality|country|city|name)\b/i;
+const QUOTED = /["“][^"”]{3,80}["”]/;
+export const asksFact = (q) => !RESEARCH.test(q) && (pairIn(q).length > 1 || (EMBEDDED.test(q) && Boolean(nameIn(q) || QUOTED.test(q))) || (QUOTED.test(q) && /\b(?:who|whom|whose|when|where|(?:what|which)\s+(?!(?:causes?|is|are|was|were|do|does|did|can|could|should|treatments?|interventions?|drugs?|therap\w+|factors?|happens?|works?|helps?|reduces?|improves?|extent|way|ways)\b)\w+)\b/i.test(q.replace(/["“][^"”]*["”]/g, ' '))) || Boolean(nameIn(q))
+  && /^\s*(?:who|whom|whose|when|where|(?:in|on|at|by|of|from)\s+(?:which|what)|which|what\s+(?:year|date|is|was|are|were|country|city|nationality|name))\b|\b(?:who|when|where|which|what(?:\s+(?:year|date|country|city|name))?)\s*\?\s*$|\b(?:man|woman|person|author|writer|director|actor|actress|politician|scientist|company|band|city|country|film|book|novel|vocalist|singer|musician|guitarist|drummer|composer|rapper|artist|album|song|single|series|show|game|team|club|player|footballer|coach|general|king|queen|president|architect|poet|painter|building|university|school|river|island)\s+(?:who|that|which|whose|where)\b/i.test(q));
 
 /** A page that only lists the things sharing a name. */
 export const listsMeanings = (text) => /\b(?:may|can|could)\s+(?:also\s+)?refer\s+to\b|\brefers\s+to:/i.test(String(text).slice(0, 300));

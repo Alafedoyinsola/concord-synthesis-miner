@@ -271,7 +271,7 @@ async function build(input) {
   if (papers.length < 2) {
     // no body of research: a question of fact may still be answered from encyclopedia articles
     const r = papers.length || factual ? null : await facts();
-    if (r) { log('facts'); return r; }
+    if (r) { console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: 'facts-late', ms: Date.now() - t0 })); return r; }
     log('too-few');
     const what = papers.length ? `Only one relevant study was found, so there is nothing to synthesise. It reports: "${keySentence(papers[0])}" [1]` : `No study with a readable abstract was found that covers ${ask.terms.join(', ')}.`;
     return { answer: `${what} Searched ${read.join(', ')}.${gap}`, source_count: papers.length, sources: papers.map((p) => p.url), brief: clip(`Too few studies: ${ask.terms.join(' ')}`, 80), method: 'none', studies: papers.map(pub) };

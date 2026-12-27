@@ -657,3 +657,9 @@ test('a removed sentence on a named source asks for a rewrite', async () => {
   assert.equal(lostNamed({ dropped: ['The review found 0.31 [1].'] }, papers), true);
   assert.equal(lostNamed({ dropped: ['Another found 0.31 [2].'] }, papers), false);
 });
+
+test('trivia about a singer, a team or a quoted work is told from research at once', async () => {
+  const { asksFact } = await import('../src/facts.js');
+  for (const q of ['OU812 was the second album to feature a vocalist that also played what instrument in "Finish What Ya Started"?', 'The director of Testing Ground was born in what city?', 'What role did the lead of "Example Street" play in Other Avenue?', 'Example United signed a player who had won what award in 1998?']) assert.ok(asksFact(q), q);
+  for (const q of ['What causes "long COVID"?', 'What treatments work for "brain fog"?', 'Does exercise reduce depression in adults?', 'What interventions reduce hospital readmission after heart failure?', 'What is known about "long COVID" and which treatments are effective?', 'Which antihypertensive drugs lower stroke incidence, and in what dose?', 'Is remote work linked to productivity, and in what sectors?', 'What do we know about how sleep and memory interact?']) assert.ok(!asksFact(q), q);
+});
