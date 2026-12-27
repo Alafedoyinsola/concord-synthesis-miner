@@ -26,7 +26,12 @@ const work = (a) => ({
 async function openAlex({ query = null, title = null, filters = [], sort = null, size = 25 }) {
   const f = [...filters, ...(title ? [`title.search:${encodeURIComponent(title.replace(/[,|:"]/g, ' '))}`] : [])];
   const url = `${OA}/works?per-page=${size}&select=${FIELDS}${query ? `&search=${encodeURIComponent(query.replace(/["|]/g, ' '))}` : ''}${f.length ? `&filter=${f.join(',')}` : ''}${sort ? `&sort=${sort}` : ''}`;
-  return cached(`ac|${url}`, 12 * 3600_000, async () => ((await getJson('OpenAlex', url + withKey, { timeoutMs: 8000, attempts: 2 })).results ?? []).filter((a) => a.title).map(work));
+  return cached(`ac|${url}`, 12 * 3600_000, async () => {
+    const r = await getJson('OpenAlex', url + withKey, { timeoutMs: 8000, attempts: 2 });
+    const list = (r.results ?? []).filter((a) => a.title).map(work);
+    list.total = r.meta?.count ?? null; // every work the index holds for this search, not only those read
+    return list;
+  });
 }
 const source = (name) => cached(`acs|${name}`, 7 * 24 * 3600_000, async () => {
   const r = (await getJson('OpenAlex', `${OA}/sources?per-page=5&search=${encodeURIComponent(name)}&select=id,display_name,works_count,abbreviated_title,alternate_titles${withKey}`, { timeoutMs: 6000 })).results ?? [];
@@ -212,11 +217,13 @@ export async function find(ask) {
   // a title given in full names one paper; a subject that some book also has for a title does not
   const titled = words(ask.topic).length > 2 && (ask.single || squash(ask.topic) === squash(ask.question));
   const all = merge(lists).map((x) => (titled && sameTitle(x.title, ask.topic) ? { ...x, exact: true, known: true } : x));
+  const total = topic || ask.author ? lists[0].total ?? null : null;
   const fit = all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted));
-  return { papers: order(fit, ask, topic ? groups : []), read, failed, groups, seen: all.length, exact: fit.some((x) => x.exact) };
+  return { papers: order(fit, ask, topic ? groups : []), read, failed, groups, seen: all.length, total, exact: fit.some((x) => x.exact) };
 }
 
 const names = (a) => (!a?.length ? 'Authors not listed' : a.length <= 3 ? a.join(', ') : `${a.slice(0, 3).join(', ')} et al.`);
+const surnameOf = (p) => (p.authors?.[0] ? p.authors[0].split(' ').at(-1) : 'no author');
 const link = (p) => (p.doi ? `https://doi.org/${p.doi}` : p.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/` : p.url);
 const count = (p) => (p.cites === null || p.cites === undefined ? null : `cited ${p.cites.toLocaleString('en-US')} times`);
 
@@ -232,7 +239,7 @@ export async function academicSearch(input) {
   if (question.length > 1000) throw new InputError('question is longer than 1000 characters');
   const t0 = Date.now();
   const ask = readAsk(question);
-  const { papers, read, failed, groups, exact } = await find(ask);
+  const { papers, read, failed, groups, exact, total: indexed } = await find(ask);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;
   const top = papers.slice(0, wanted);
   const limits = limitsText(ask);
@@ -241,20 +248,24 @@ export async function academicSearch(input) {
   console.log(JSON.stringify({ as: clip(question, 1000), topic: clip(ask.topic, 120), sources: top.length, of: papers.length, ms: Date.now() - t0 }));
   if (!top.length) {
     const id = ask.doi ?? (ask.pmid && `PMID ${ask.pmid}`) ?? (ask.arxiv && `arXiv ${ask.arxiv}`);
-    return { answer: `${id ? `No record for ${id} was found` : `No paper${subject}${limits ? ` (${limits})` : ''} was found`} in ${read.join(', ')}.${gap} No substitute is offered.`, source_count: 0, sources: [], brief: clip(`No papers found: ${id ?? ask.topic}`, 80), papers: [] };
+    return { answer: `${id ? `No record for ${id} was found` : `No paper${subject}${limits ? ` (${limits})` : ''} was found`} in ${read.join(', ')}.${gap} No substitute is offered.`, source_count: 0, sources: [], brief: clip(`No paper found: ${id ?? ask.topic}`, 79) + '.', paper_titles: [], dois: [], total_matches: 0, papers: [] };
   }
   const line = (p, i) => {
     const point = p.abstract && p.abstract.length > 80 ? ` ${/^[A-Z"“(\d]/.test(keySentence(p, groups)) ? keySentence(p, groups) : `…${keySentence(p, groups)}`}` : '';
     return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), ask.open ? 'open access' : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
   };
   const first = top[0];
+  const one = Boolean(ask.doi || ask.pmid || ask.arxiv);
+  const total = one ? 1 : Math.max(indexed ?? 0, papers.length);
+  const short1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
   const lead = ask.doi || ask.pmid || ask.arxiv ? `The record is "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).`
     : (ask.single || ask.first || first.exact) && first.known ? `The paper is most likely "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${top.length > 1 ? ' Related papers follow it.' : ''}`
-      : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
+      : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}${total > top.length ? `, from ${total.toLocaleString('en-US')} loose keyword matches` : ''}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the sentence after each link is from its abstract.${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
-    source_count: top.length, sources: top.map(link), brief: clip(`${top.length} papers: ${ask.topic || ask.author || first.title}`, 80),
+    answer: `${lead}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the sentence after each link is from its abstract.${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts and the number of matches are from OpenAlex or Crossref.' : ''}`,
+    source_count: top.length, sources: top.map(link), brief: one || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
+    paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),
   };
 }

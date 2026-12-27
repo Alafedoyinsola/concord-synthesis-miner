@@ -31,8 +31,8 @@ circuit_cooldown_seconds: 30
 
 limitations:
   - code: MAX_PARAM_SIZE
-    message: The question may be at most 1000 characters.
-    param: question
+    message: The request may be at most 1000 characters.
+    param: query
     property: length
     value_num: 1000
     operator: lte
@@ -47,25 +47,25 @@ endpoints:
     method: GET
     intents: [ACADEMIC_SEARCH_GENERAL]
     description: >-
-      ACADEMIC_SEARCH_GENERAL. Pass ?question= in plain words, e.g. "Find
+      ACADEMIC_SEARCH_GENERAL. Pass ?query= in plain words, e.g. "Find
       peer-reviewed papers on CRISPR gene editing published in the last two
       years". Returns answer (the list with authors, year, venue, DOI and
-      citations), papers (the same as fields), source_count, sources and
+      citations), paper_titles, dois, total_matches, papers (all fields), source_count, sources and
       brief. HTTP 400 when no subject can be read, 502 when no database
       answers.
     params:
       query:
         required:
-          - name: question
+          - name: query
             type: string
             intents: [ACADEMIC_SEARCH_GENERAL]
             description: The request exactly as asked.
 
 input_schema:
   type: object
-  required: [question]
+  required: [query]
   properties:
-    question:
+    query:
       type: string
       minLength: 1
       maxLength: 1000
@@ -77,6 +77,17 @@ output_schema:
     answer:
       type: string
       description: The papers found, each with authors, year, venue, citation count and link.
+    paper_titles:
+      type: array
+      items: { type: string }
+      description: Titles of the papers listed, in the same order.
+    dois:
+      type: array
+      items: { type: string }
+      description: Their DOIs in the same order; an empty string when a paper has none.
+    total_matches:
+      type: integer
+      description: How many works the index holds for this search.
     source_count:
       type: integer
       description: How many papers are listed.
@@ -97,11 +108,14 @@ intent_mapping:
   ACADEMIC_SEARCH_GENERAL:
     endpoint: /papers
     input:
-      question:
-        from: question
+      query:
+        from: query
         how: The request exactly as asked.
     output:
       answer: { path: answer }
+      paper_titles: { path: paper_titles }
+      dois: { path: dois }
+      total_matches: { path: total_matches }
       source_count: { path: source_count }
       sources: { path: sources }
       brief: { path: brief }

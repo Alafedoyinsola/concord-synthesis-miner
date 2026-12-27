@@ -77,5 +77,7 @@ test('a title the model remembers is used only when an index holds it', async ()
     assert.match(a.answer, /^The paper is most likely "Attention Is All You Need" by A Vaswani \(2017, NeurIPS\)/);
     assert.ok(!/Never Was/.test(a.answer));
     assert.equal(a.sources[0], 'https://doi.org/10.1/9');
+    assert.equal(a.paper_titles[0], 'Attention Is All You Need'); assert.equal(a.dois[0], '10.1/9'); assert.equal(a.dois.length, a.paper_titles.length);
+    assert.ok(a.total_matches >= a.paper_titles.length); assert.ok(a.brief.length <= 80, a.brief);
   } finally { globalThis.fetch = real; delete process.env.LLM_API_KEY; delete process.env.LLM_MODEL; delete process.env.LLM_BASE_URL; }
 });
