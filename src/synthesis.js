@@ -8,6 +8,7 @@ import { forAgainst, listedAspects, readQuestion, spellings, topicOnly, withoutA
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { answerGiven, givenStudies } from './given.js';
+import { answerNational } from './national.js';
 import { answerRecords, recordIds } from './registry.js';
 import { coverage, retrieve } from './retrieve.js';
 
@@ -242,6 +243,12 @@ async function build(input) {
     const r = await answerGiven(question, given);
     console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: `given-${r.method}`, ms: Date.now() - t0 }));
     return r;
+  }
+  // national statistics are read and compared, not looked for in papers
+  const data = await answerNational(question).catch((err) => { console.error('national figures failed:', err.message); return null; });
+  if (data) {
+    console.log(JSON.stringify({ rs: clip(question, 1000), sources: data.source_count, by: 'data', ms: Date.now() - t0 }));
+    return data;
   }
   const read0 = readQuestion(question);
   if (read0.noTopic) {
