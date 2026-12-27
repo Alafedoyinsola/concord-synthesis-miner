@@ -37,7 +37,7 @@ const SAME = [
   ['cognitive behavioural therapy', 'cognitive behavioral therapy', 'cognitive behavioural treatment', 'cbt', 'cbt-i'], ['heart attack', 'myocardial infarction'], ['high blood pressure', 'hypertension'],
   ['microplastics', 'microplastic', 'nanoplastics'], ['obesity', 'overweight', 'weight loss'], ['children', 'pediatric', 'paediatric', 'adolescents'], ['cancer', 'neoplasm', 'tumour', 'tumor'],
   ['exercise', 'physical activity', 'physical training'], ['depression', 'depressive'], ['anxiety', 'anxious'], ['social media', 'social networking'], ['artificial intelligence', 'machine learning', 'deep learning', 'generative ai'],
-  ['climate change', 'global warming'], ['nuclear energy', 'nuclear power'], ['four-day work week', 'four-day week', 'compressed work week', 'reduced working hours'], ['electric vehicles', 'electric cars', 'battery electric'], ['intermittent fasting', 'time-restricted eating', 'alternate-day fasting'], ['stroke', 'cerebrovascular'],
+  ['climate change', 'global warming'], ['nuclear energy', 'nuclear power'], ['four-day work week', 'four-day week', 'compressed work week', 'reduced working hours'], ['electric vehicles', 'electric cars', 'battery electric'], ['intermittent fasting', 'time-restricted eating', 'alternate-day fasting'], ['stroke', 'cerebrovascular'], ['folic acid', 'folate'],
   ['vaccine', 'vaccination', 'immunization', 'immunisation'], ['elderly', 'older adults', 'aged'], ['jobs', 'employment', 'unemployment'], ['stability', 'degradation', 'durability'], ['glp-1', 'glucagon-like peptide-1', 'semaglutide', 'liraglutide'],
   // drug classes, as named in full and as titles shorten them
   ['sodium-glucose cotransporter 2 inhibitors', 'sodium-glucose cotransporter-2 inhibitors', 'sodium-glucose co-transporter 2 inhibitors', 'sglt2 inhibitors', 'sglt-2 inhibitors', 'sglt2i'],
@@ -47,7 +47,7 @@ const SAME = [
 ];
 const PHRASES = [...SAME.flat().filter((x) => x.includes(' ')), 'minimum wage', 'solar cell', 'solar cells', 'heart failure', 'preserved ejection fraction', 'receptor agonists', 'type 2 diabetes', 'type 1 diabetes', 'blood pressure', 'mental health', 'human health', 'gut microbiome', 'air pollution', 'carbon tax', 'supply chain', 'long covid', 'vitamin d', 'vitamin c', 'red meat', 'screen time', 'sleep deprivation', 'universal basic income', 'renewable energy', 'quantum computing', 'gene editing', 'heat pumps', 'interest rates', 'economic growth'].sort((a, b) => b.length - a.length);
 
-const groupOf = (term) => { const g = SAME.find((x) => x.some((y) => y === term || stem(y) === stem(term))); return g ? [term, ...g.filter((y) => y !== term)] : [term]; };
+export const groupOf = (term) => { const g = SAME.find((x) => x.some((y) => y === term || stem(y) === stem(term))); return g ? [term, ...g.filter((y) => y !== term)] : [term]; };
 
 const STUDIES = '(?:published|publications?|stud(?:y|ies)|research|papers?|literature|articles?|evidence|reviews?|trials?|work)';
 /** The publication years a question limits its studies to: "studies published since 2022" -> { from: 2022 }. */
