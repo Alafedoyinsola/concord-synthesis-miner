@@ -626,3 +626,11 @@ test('a draft that loses much of its body is corrected, one that loses a sentenc
   assert.equal(needsCorrection({ ...c, dropped: [] }), false);
   assert.equal(needsCorrection({ ...c, kept: 6, dropped: ['x', 'y'] }), false);
 });
+
+test('the case for and against a remedy is searched by what it remedies, its cost and its safety', async () => {
+  const { listedAspects } = await import('../src/question.js');
+  assert.deepEqual(listedAspects('What are the main arguments for and against the use of nuclear energy as a solution to climate change, based on recent reports?'), [['climate change'], ['cost'], ['safety']]);
+  assert.deepEqual(listedAspects('What are the pros and cons of a carbon tax as a way to reduce emissions?'), [['emissions'], ['cost'], ['safety']]);
+  assert.deepEqual(listedAspects('Is nuclear energy a solution to climate change?'), []);
+  assert.deepEqual(listedAspects('What are the main arguments for and against implementing a four-day work week, based on recent research?'), []);
+});

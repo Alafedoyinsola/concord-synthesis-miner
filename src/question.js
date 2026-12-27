@@ -66,7 +66,11 @@ export function yearLimits(q, now = new Date().getFullYear()) {
 /** The aspects a question lists to consider ("considering cost, safety and noise"), one group each. */
 export function listedAspects(question) {
   const m = String(question).match(/\b(?:considering|taking into account|in terms of|with (?:regard|respect|attention) to|covering|addressing)\s+([^.?;:]+)/i);
-  if (!m) return [];
+  if (!m) {
+    // "for and against X as a solution to Y": a remedy is argued on whether it helps with Y, its cost and its risks
+    const y = FOR_AGAINST.test(question) && String(question).match(/\bas (?:an?|the) (?:\w+ )?(?:solution|response|answer|remedy|alternative|means|way|tool|strategy) (?:to|for|of|against) (?:(?:fight|fighting|tackle|tackling|address|addressing|combat|combating|mitigate|mitigating|reduce|reducing) )?([a-z][a-z -]*?)(?=\s*(?:[,.?;:]|$|\b(?:based|according|using|drawing|from|in|over|considering)\b))/i)?.[1].trim().toLowerCase();
+    return y && y.split(/\s+/).length <= 3 ? [[y], ['cost'], ['safety']] : [];
+  }
   const list = m[1].replace(/\s*,?\s*\b(?:based on|according to|using|drawing on|citing|with|from|in the (?:next|last|past)|over the)\b.*$/i, '');
   const items = list.split(/\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|as well as)\s+/i).map((x) => x.replace(/^(?:both|the|its|their)\s+/i, '').trim().toLowerCase()).filter(Boolean);
   // one item, or a long one, is a clause of the question rather than a list of aspects
