@@ -610,3 +610,10 @@ test('what kind of answer is wanted is not a concept, and numbers are searched i
   assert.deepEqual(spellings(w), ['four-day work week', '4-day work week', '4-day workweek', 'four-day workweek']);
   assert.deepEqual(spellings(['coffee', 'caffeine']), ['coffee', 'caffeine']);
 });
+
+test('arguments for and against something are not narrowed to a part the question never names', async () => {
+  const { topicOnly } = await import('../src/question.js');
+  const w = ['four-day work week'];
+  assert.deepEqual(topicOnly('Arguments for and against a four-day work week?', [w, ['employee productivity']], false), [w]);
+  assert.deepEqual(topicOnly('Arguments for and against screen limits for children?', [['screen limits'], ['children']], false), [['screen limits'], ['children']]);
+});

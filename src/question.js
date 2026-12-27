@@ -95,8 +95,9 @@ const FOR_AGAINST = /\b(?:for\s+(?:and|or)\s+against|pros\s+and\s+cons|advantage
  * What to search for when the question lists aspects: its topic, without concepts the plan added that
  * the question never names ("nuclear power adoption"). The case for and against something has one topic.
  */
-export function topicOnly(question, concepts) {
-  if (FOR_AGAINST.test(question)) return concepts.slice(0, 1);
+export const forAgainst = (question) => FOR_AGAINST.test(question);
+export function topicOnly(question, concepts, listed = true) {
+  if (listed && FOR_AGAINST.test(question)) return concepts.slice(0, 1);
   const text = ` ${words(question).map(stem).join(' ')} `;
   const kept = concepts.filter((c, i) => i === 0 || c.some((t) => text.includes(` ${words(t).map(stem).join(' ')} `)));
   return kept;
