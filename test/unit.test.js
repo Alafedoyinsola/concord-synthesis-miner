@@ -684,3 +684,19 @@ test('a condition and what is measured about it are searched as two things', asy
   assert.deepEqual(splitMeasure('Does zinc help with sniffles?', [['zinc'], ['common cold duration']]), [['zinc'], ['common cold duration']]);
   assert.deepEqual(splitMeasure('Do triptans ease migraine?', [['triptans'], ['migraine severity', 'headache pain'], ['severity']]), [['triptans'], ['migraine', 'headache pain'], ['severity']]);
 });
+
+test('a condition the plan names only beside its measure is searched too', async () => {
+  const { splitMeasure } = await import('../src/synthesis.js');
+  assert.deepEqual(splitMeasure('Do triptans make migraine attacks less severe?', [['triptans'], ['severity', 'migraine severity', 'pain intensity']]), [['triptans'], ['migraine'], ['severity', 'migraine severity', 'pain intensity']]);
+  assert.deepEqual(splitMeasure('Do triptans ease migraine?', [['triptans'], ['migraine'], ['severity', 'migraine severity']]).length, 3);
+});
+
+test('an opening without a citation rests on what follows it, unless it has a figure of its own', async () => {
+  const { withOpening } = await import('../src/synthesis.js');
+  const c = { text: 'One review found more [2]. Another did not [1].', kept: 2, dropped: ['Short sleep is linked to a modestly higher risk of obesity.'], lostOpening: true };
+  assert.equal(withOpening(c).text, 'Short sleep is linked to a modestly higher risk of obesity [1][2]. One review found more [2]. Another did not [1].');
+  const f = { ...c, dropped: ['Short sleep raises the risk of obesity by 40% in every group studied.'] };
+  assert.equal(withOpening(f), f);
+  const same = { ...c, lostOpening: false };
+  assert.equal(withOpening(same), same);
+});

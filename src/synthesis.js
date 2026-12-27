@@ -101,6 +101,17 @@ export function checkDraft(draft, papers, question = '') {
 /** Is what the check removed worth a second model request? */
 export const needsCorrection = (c) => c.dropped.length > 0 && (c.lostOpening || !(c.kept >= 3 && cited(c.text).size >= 2) || (c.dropped.length >= 2 && c.dropped.length * 2 >= c.kept));
 
+/**
+ * The draft's opening, removed only because it carries no citation: it sums up what follows, so it is
+ * put back resting on the sources the sentences after it cite. One with a figure of its own stays out.
+ */
+export function withOpening(c) {
+  const first = c.dropped[0];
+  const from = [...cited(c.text)].sort((a, b) => a - b).slice(0, 5);
+  if (!c.lostOpening || !first || /[\d[\]]/.test(first) || first.length < 40 || first.length > 400 || from.length < 2) return c;
+  return { ...c, text: `${first.replace(/[.\s]+$/, '')} ${from.map((n) => `[${n}]`).join('')}. ${c.text}`, kept: c.kept + 1, dropped: c.dropped.slice(1), lostOpening: false };
+}
+
 /** Did the check remove a sentence on a trial or review the question asks about by name? */
 export const lostNamed = (c, papers) => c.dropped.some((s) => [...s.matchAll(/\[(\d+)\]/g)].some((m) => papers[m[1] - 1]?.named));
 
@@ -164,6 +175,11 @@ export function splitMeasure(question, groups) {
   const q = ` ${String(question).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `;
   const out = [];
   for (const g of groups) {
+    // "severity" planned alone, with "migraine severity" among its wordings: the condition is a concept too
+    if (MEASURES[g[0]]) {
+      const thing = g.slice(1).map((t) => t.match(/^(?:\w+ of (?:the )?(.+)|(.+) \w+)$/)).map((m) => m && (m[1] ?? m[2])).find((t) => t && q.includes(` ${t} `));
+      if (thing && !groups.some((x) => x !== g && x.some((t) => t.includes(thing)))) out.push([thing]);
+    }
     const m = g[0].match(/^(?:(duration|length|severity|incidence|frequency) of (?:the )?(.+)|(.+) (duration|length|severity|incidence|frequency))$/);
     const measure = m && (m[1] ?? m[4]);
     const thing = m && (m[2] ?? m[3]);
@@ -181,7 +197,7 @@ async function plan(ask) {
   if (!llmEnabled()) return ask;
   try {
     const out = await chat([
-      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
+      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. A disease or condition the question names is always a concept of its own, apart from what is measured about it (severity, duration, risk). The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 700, light: true });
     const all = splitMeasure(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length)).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
@@ -319,6 +335,7 @@ async function build(input) {
           if (again.kept > c.kept || (lostNamed(c, papers) && !lostNamed(again, papers) && again.kept >= 3) || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
         } catch (err) { console.error('correction failed:', err.message); }
       }
+      c = withOpening(c);
       removed = c.dropped.length;
       if (removed) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
       if (c.kept >= 3 && cited(c.text).size >= 2) {
