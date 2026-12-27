@@ -201,19 +201,21 @@ export function quoted(papers, concepts) {
 // Drafted answers by question, kept for 12 hours: a repeated question (validation rounds, retries)
 // costs no model request, and the model's daily request quota is small.
 const drafted = new Map();
+export const keepFor = (answer) => (/ could not be read, so studies found only there are missing\./.test(answer) ? 5 * 60_000 : 12 * 3600_000);
 const askKey = (q) => String(q).toLowerCase().replace(/\s+/g, ' ').trim();
 
 export async function synthesise(input) {
   const question = String(input.question ?? input.query ?? '').trim();
   const key = askKey(question);
   const hit = drafted.get(key);
-  if (hit && Date.now() - hit.at < 12 * 3600_000) {
+  if (hit && Date.now() - hit.at < hit.keep) {
     console.log(JSON.stringify({ rs: clip(question, 1000), sources: hit.value.source_count, by: 'cached' }));
     return hit.value;
   }
   const out = await build(input);
   if (out.method === 'model' || out.method === 'facts') {
-    drafted.set(key, { at: Date.now(), value: out });
+    // an answer written while a database could not be read is kept only until that one is tried again
+    drafted.set(key, { at: Date.now(), value: out, keep: keepFor(out.answer) });
     while (drafted.size > 300) drafted.delete(drafted.keys().next().value);
   }
   return out;

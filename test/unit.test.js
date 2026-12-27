@@ -669,3 +669,9 @@ test('a time unit the cited study never gives is not passed on', async () => {
   const ev = [{ title: 'A', text: 'The time for amelioration (MD = -15.84, 95% CI (-17.02, -14.66)) was better.' }, { title: 'B', text: 'Colds were 1.3 days shorter. Mean age was 61.4.' }];
   assert.equal(ownUnits('Symptoms eased –15.84 days sooner [1]. Colds were 1.3 days shorter, at a mean age of 61.4 years [2].\nIt took 12 weeks [1].', ev), 'Symptoms eased –15.84 (unit not stated) sooner [1]. Colds were 1.3 days shorter, at a mean age of 61.4 years [2].\nIt took 12 weeks [1].');
 });
+
+test('an answer missing a database is kept for minutes, not hours', async () => {
+  const { keepFor } = await import('../src/synthesis.js');
+  assert.equal(keepFor('X. PubMed could not be read, so studies found only there are missing.'), 300_000);
+  assert.equal(keepFor('X.'), 12 * 3600_000);
+});

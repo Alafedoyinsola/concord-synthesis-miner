@@ -130,7 +130,7 @@ export function parsePubMed(xml) {
 /** Runs the searches side by side, then reads every record found in one request (NCBI allows 3 a second). */
 export async function pubMed(queries, size = 14) {
   return cached(`pm|${size}|${queries.join('|')}`, 6 * 3600_000, async () => {
-    const opts = { timeoutMs: 6000, gapMs: 420, retry400: true };
+    const opts = { timeoutMs: 6000, gapMs: 420, retry400: true, attempts: 3, slowOnce: true };
     const found = await Promise.all(queries.map((q) => getJson('PubMed', `${EU}/esearch.fcgi?db=pubmed&retmode=json&sort=relevance&tool=concord-synthesis&retmax=${size}&term=${encodeURIComponent(q)}`, opts)));
     const ids = [...new Set(found.flatMap((r) => r.esearchresult?.idlist ?? []))];
     return ids.length ? parsePubMed(await getText('PubMed', `${EU}/efetch.fcgi?db=pubmed&retmode=xml&tool=concord-synthesis&id=${ids.join(',')}`, opts)) : [];
