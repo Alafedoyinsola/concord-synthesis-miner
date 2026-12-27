@@ -73,6 +73,23 @@ export function listedAspects(question) {
   return items.length >= 2 && items.length <= 5 && items.every((x) => x.split(/\s+/).length <= 3) ? items.slice(0, 3).map((x) => [x]) : [];
 }
 
+const TASK_TERM = /^(?:(?:main|key)\s+)?(?:arguments?|pros|cons|debates?|benefits|drawbacks|advantages|disadvantages|evidence|verdicts?|consensus|trials?|reviews?|(?:[a-z]+\s+){0,2}(?:research|studies|literature|reports?|evidence|reviews|trials))$/i;
+/** Concepts without those that only say what kind of answer or source is wanted ("arguments", "economic research"). */
+export const withoutTask = (concepts) => { const kept = concepts.filter((c) => !TASK_TERM.test(c[0])); return kept.length ? kept : concepts; };
+
+const DIGITS = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, ten: 10, twelve: 12 };
+/** A term with a number word also in digits, and "work week" also as one word: titles use either. */
+export function spellings(group) {
+  const out = [...group];
+  for (const t of group) {
+    const n = t.replace(/^(two|three|four|five|six|seven|eight|ten|twelve)(?=[-\s])/, (w) => DIGITS[w]);
+    for (const x of [n, n.replace(/\bwork week\b/, 'workweek'), t.replace(/\bwork week\b/, 'workweek')]) if (!out.includes(x)) out.push(x);
+  }
+  // the searches use the first seven: the spellings of the main name come before further synonyms
+  const main = out.filter((x) => x !== out[0] && !group.includes(x));
+  return [out[0], ...main, ...group.slice(1)].slice(0, 9);
+}
+
 const FOR_AGAINST = /\b(?:for\s+(?:and|or)\s+against|pros\s+and\s+cons|advantages\s+and\s+disadvantages|benefits\s+and\s+(?:drawbacks|risks))\b/i;
 /**
  * What to search for when the question lists aspects: its topic, without concepts the plan added that
