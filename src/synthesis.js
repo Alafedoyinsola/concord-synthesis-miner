@@ -199,15 +199,22 @@ const SYMBOLS = [[/^r[\s_]*ds[\s_]*on$/, ['on-resistance', 'on-state resistance'
 /** Plan terms as titles word them: symbols by name, and a temperature that is varied by its effect's wordings. */
 export function inWords(question, groups) {
   const effect = /\b(?:affects?|effects?|influences?|impacts?|depend\w*|vs\.?|versus)\b/i.test(question);
+  // a rating ("1200 v sic mosfet") narrows a title search to papers that happen to print it
+  const bare = (t) => t.replace(/[\u2010\u2011\u2012]/g, '-').replace(/^\d+(?:[.,]\d+)?[\s-]?(?:k?v|m?a|k?w)[\s-]+(?=[a-z])/, '');
   return groups.map((g, i) => {
-    const named = [...new Set(g.flatMap((t) => SYMBOLS.find(([re]) => re.test(t))?.[1] ?? [t]))];
+    const named = [...new Set(g.map(bare).flatMap((t) => SYMBOLS.find(([re]) => re.test(t))?.[1] ?? [t]))];
     if (!i || !effect || !/^(?:junction|operating|device|cell|ambient) temperature$/.test(named[0])) return named;
     return [...new Set([named[0], 'temperature-dependent', 'temperature dependence', 'high temperature', ...named.slice(1)])].slice(0, 7);
   });
 }
 
 // the draft's opening says that the sources hold no answer
-const NO_ANSWER = /\b(?:sources?|stud(?:y|ies)|abstracts?|evidence|literature)\b[^.]{0,80}\b(?:do(?:es)? not|did not|cannot|fails? to)\b[^.]{0,40}\b(?:provide|give|report|state|contain|address|answer|include|quantify|show|establish|offer)|\bno (?:source|study|abstract)\b[^.]{0,80}\b(?:provides?|gives?|reports?|states?|addresses|quantif\w+|shows?|measures?)\b|\bcannot be answered\b/i;
+const NO_ANSWER = /\b(?:sources?|stud(?:y|ies)|abstracts?|evidence|literature)\b[^.]{0,80}\b(?:do(?:es)? not|did not|cannot|fails? to)\b[^.]{0,40}\b(?:provide|give|report|state|contain|address|answer|include|quantify|show|establish|offer)|\bno (?:source|study|abstract)\b[^.]{0,80}\b(?:provides?|gives?|reports?|states?|addresses|quantif\w+|shows?|measures?)\b|\b(?:no|none of the) (?:\w+ )?(?:sources?|stud(?:y|ies)|abstracts?)\b[^.]{0,80}\b(?:provided|gave|reported|stated|addressed|quantified|showed|measured|give|report|state|provide|measure)\b|\bcannot be answered\b/i;
+/** Does a sentence after the opening say that the sources leave out something the question itself names? */
+export const leavesPart = (body, question) => {
+  const asked = new Set(String(question).toLowerCase().match(/[a-z][a-z_]{3,}/g) ?? []);
+  return sentences(body).slice(1).some((s) => /^(?:no|none|neither|the (?:available |given |cited |listed )?(?:sources|studies|abstracts))\b/i.test(s) && NO_ANSWER.test(s) && [...new Set(s.toLowerCase().match(/[a-z][a-z_]{3,}/g) ?? [])].filter((w) => asked.has(w)).length >= 2);
+};
 export const leavesOpen = (body) => NO_ANSWER.test(sentences(body)[0] ?? '') || /\bquestion cannot be answered\b/i.test(body);
 const HEALTH = /\b(?:health\w*|medic\w*|clinic\w*|patients?|diseases?|disorders?|cancers?|drugs?|dos(?:e|es|age|ing)|therap\w*|treatments?|vaccin\w*|supplements?|symptoms?|mortality|pregnan\w*|infections?|diets?|vitamins?)\b/i;
 /** Textbook background is usable only without citations, and with no figure the question does not give. */
@@ -388,8 +395,10 @@ async function build(input) {
   if (!body) { used = papers.slice(0, 6); body = `The studies' own conclusions: ${quoted(papers, ask.concepts)}`; }
   else {
     body = withCertainty(body, used);
-    if (leavesOpen(body) && Date.now() - t0 < 26000) known = await background(question).catch((err) => { console.error('background failed:', err.message); return null; });
-    if (known) body = `General technical background (textbook knowledge, not taken from the studies listed): ${known}\n\nWhat the studies add: ${body}`;
+    const whole = leavesOpen(body);
+    if ((whole || leavesPart(body, question)) && Date.now() - t0 < 26000) known = await background(question).catch((err) => { console.error('background failed:', err.message); return null; });
+    const note = `General technical background (textbook knowledge, not taken from the studies listed): ${known}`;
+    if (known) body = whole ? `${note}\n\nWhat the studies add: ${body}` : `${body}\n\n${note}`;
   }
   log(method + (removed ? `-${removed}` : '') + (known ? '+background' : ''));
 
