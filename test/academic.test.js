@@ -200,3 +200,17 @@ test('a record asked for from a named database is told in that database\'s own f
   assert.match(text, /Journal: Angewandte Chemie \(from PubMed; the Europe PMC record does not give it\)/);
   assert.match(text, /not the one of 2026-12-19/);
 });
+
+test('a status answer also gives the authors, venue and date of the paper, and each notice once', async () => {
+  const { gather, sayStatus, names } = await import('../src/academic/status.js');
+  const pm = { via: 'PubMed', pmid: '7', doi: '10.1/p', title: 'A paper on hydrides', journal: 'Nature', year: 2023, url: 'u', authors: ['Doe J', 'Roe A'], place: '615(7951), 244-250', date: null, notices: [{ sort: 'retraction', doi: '10.1/n', via: 'PubMed' }] };
+  const cr = { via: 'Crossref', doi: '10.1/p', title: 'A paper on hydrides', journal: 'Nature', year: 2023, url: 'v', authors: ['Jane Doe', 'Ann Roe'], place: '615(7951), 244-250', date: '2023-03-08', publisher: 'Springer', notices: [{ sort: 'correction', doi: '10.1/n', via: 'Crossref' }, { sort: 'correction', doi: '10.1/p', date: '2023-03-24', via: 'Retraction Watch, through Crossref' }] };
+  const asked = { doi: '10.1/p', title: null, pmid: null };
+  const s = sayStatus({ ...gather([pm, cr], asked), failed: [] });
+  assert.match(s.text, /2 authors: Jane Doe, Ann Roe\. Venue: Nature 615\(7951\), 244-250\. Published 8 March 2023 by Springer\./);
+  assert.equal(s.text.match(/10\.1\/n/g).length, 1);
+  assert.match(s.text, /no separate notice DOI/);
+  // PubMed's record, merged with Crossref's, is not denied
+  assert.doesNotMatch(sayStatus({ ...gather([{ ...pm, notices: [] }, { ...cr, notices: [] }], asked), failed: [] }).text, /holds no record/);
+  assert.equal(names(['a', 'b', 'c'], 2), 'a, b and 1 more');
+});
