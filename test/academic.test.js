@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAsk } from '../src/academic/ask.js';
-import { academicSearch, allowed, merge, order, readPlan, sameTitle } from '../src/academic/search.js';
+import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf } from '../src/academic/search.js';
 
 test('a request for papers is read into its topic and its limits', () => {
   const r = (q) => readAsk(q, 2026);
@@ -147,4 +147,13 @@ test('the wording round a title is not searched', () => {
 test('a request for the correction notice is told from one for the paper', () => {
   assert.ok(readAsk('Find one Crossref correction notice connected by a publisher update-to relation to 10.3389/fnagi.2025.1671477.').notice);
   assert.ok(!readAsk('Who wrote 10.3389/fnagi.2025.1671477?').notice);
+});
+
+test('the text under a paper says what it did and found, not its background', () => {
+  const g = [['microplastics'], ['blood']];
+  const abstract = 'BACKGROUND: Microplastics are ubiquitous in the environment and a growing concern. METHODS: We measured microplastics in the blood of 36 healthy adults. These were kept at low temperature until analysis. RESULTS: A high microplastic load in blood was significantly correlated with clotting time in 12 adults. However, further research on microplastics in blood is needed.';
+  assert.equal(pointOf({ title: 't', abstract }, g), 'We measured microplastics in the blood of 36 healthy adults. A high microplastic load in blood was significantly correlated with clotting time in 12 adults.');
+  // only background in the abstract: its fullest sentence that stands by itself
+  assert.match(pointOf({ title: 't', abstract: 'Smart contracts are programs that run on a blockchain. This risk was illustrated by an attack that moved a large sum of money.' }, [['smart contracts']]), /^Smart contracts are programs/);
+  assert.equal(pointOf({ title: 't', abstract: '' }, g), '');
 });

@@ -4,7 +4,7 @@ import { cached, clip, getJson, getText, InputError, UpstreamError } from '../ht
 import { chat, llmEnabled } from '../llm.js';
 import { stem, words } from '../question.js';
 import { arxiv, crossref, parseArxiv, parsePubMed, pubMed } from '../sources/papers.js';
-import { keySentence } from '../synthesis.js';
+import { sentences } from '../synthesis.js';
 import { keyWords, readAsk } from './ask.js';
 
 const KEY = process.env.OPENALEX_API_KEY?.trim() || null;
@@ -258,6 +258,27 @@ const surnameOf = (p) => (p.authors?.[0] ? p.authors[0].split(' ').at(-1) : 'no 
 const link = (p) => (p.doi ? `https://doi.org/${p.doi}` : p.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/` : p.url);
 const count = (p) => (p.cites === null || p.cites === undefined ? null : `cited ${p.cites.toLocaleString('en-US')} times`);
 
+// what the paper itself did ("we present", "this review"), and what came of it
+const DID = /\b(?:we|our|this|the present|the current|here,? (?:we|a))\b[^.]{0,60}\b(?:present|propos|introduc|develop|describ|review|survey|investigat|examin|analy[sz]|compar|evaluat|outlin|summari[sz]|provid|cover|show|demonstrat|report|assess|quantif|employ|recruit|focus|stud(?:y|ied)|measur|formali[sz]|implement|design|explor|discuss|aim)\w*|\b(?:paper|review|article|survey|study)\b[^.]{0,40}\b(?:presents?|proposes?|introduces?|reviews?|surveys?|describes?|covers?|provides?|investigate[sd]?)\b|\bin this (?:paper|work|study|article|review|survey)\b|\b(?:is|are|was|were|have been|has been) (?:proposed|presented|introduced|reviewed|investigated|developed|measured|analy[sz]ed)\b/i;
+const FOUND = /\b(?:results?|findings?|experiments?|analys[ei]s)\b[^.]{0,80}\b(?:show|indicat|demonstrat|suggest|reveal|confirm)\w*|\bwe (?:find|found|show|demonstrate|identif\w+|conclude)\b|\b(?:outperform\w*|achiev\w+|was associated|were associated|significantly|detected in|found in|(?:was|were) (?:identified|detected|quantified|found|observed|correlated|higher|lower)|correlated with|on average|mean (?:concentration|score)s?)\b/i;
+// a sentence that leans on the one before it says nothing by itself
+const DANGLING = /^(?:these|those|they|it|its|such|however|moreover|furthermore|additionally|also|therefore|thus|hence|consequently|along with|for (?:example|instance)|in addition|on the other hand|to (?:this end|address this)|both|this (?!(?:paper|review|study|article|survey|work|research|chapter|trial|meta)\b))\b/i;
+const ASIDE = /\b(?:further|future|more) (?:research|studies|trials|work)\b|\bfunding\b|\bregistration\b|©|all rights reserved|\bcode (?:is|and)\b|https?:/i;
+
+/** One or two sentences of the abstract: what the paper did and, where it says so, what it found. */
+export function pointOf(p, groups = []) {
+  const list = sentences(p.abstract ?? '').map((s) => s.replace(/^(?:background|objectives?|aims?|methods?|results?|findings|conclusions?|introduction|purpose|significance|interpretation)\s*:\s*/i, '').replace(/^(?:in conclusion|overall|conclusions?|here|finally|in summary|to conclude),\s*/i, '').trim()).filter((s) => s.length > 40 && /[\p{L}]/u.test(s));
+  const own = list.map((s) => s[0].toUpperCase() + s.slice(1));
+  const on = (s) => (groups.length ? match(groups, s) : 0);
+  const base = (s) => (DANGLING.test(s) ? -2.5 : 0) - (ASIDE.test(s) ? 3 : 0) + on(s) * 1.5;
+  const best = (re, skip) => own.map((s, i) => ({ s, i, n: base(s) + (re.test(s) ? 3 : 0) + (re === FOUND ? (/\d/.test(s) ? 0.8 : 0) + i / own.length : 0) }))
+    .filter((x) => x.i !== skip && re.test(x.s) && x.n > 1).sort((a, b) => b.n - a.n)[0];
+  const did = best(DID, -1), found = best(FOUND, did?.i ?? -1);
+  const two = [did, found].filter(Boolean).sort((a, b) => a.i - b.i);
+  if (!two.length) { const any = own.map((s, i) => ({ s, n: base(s) - (/\b(?:is|are) (?:a|an|the)\b/i.test(s) ? 0.5 : 0) + i * 0.1 })).sort((a, b) => b.n - a.n)[0]; return any ? clip(any.s, 420) : ''; }
+  return two.length === 2 && two[0].s.length + two[1].s.length > 640 ? clip((did ?? found).s, 420) : two.map((x) => clip(x.s, 420)).join(' ');
+}
+
 export function limitsText(ask) {
   return [ask.kind && { 'meta-analysis': 'meta-analyses', 'systematic review': 'systematic reviews', 'randomised trial': 'randomised trials', review: 'review papers', preprint: 'preprints' }[ask.kind], ask.author && `by ${[ask.author, ...(ask.coauthors ?? [])].join(' and ')}`, ask.journal && `in ${ask.journal}`,
     ask.from && ask.to ? (ask.from === ask.to ? `published in ${ask.from}` : `published ${ask.from} to ${ask.to}`) : ask.from ? `published since ${ask.from}` : ask.to ? `published up to ${ask.to}` : null,
@@ -300,7 +321,8 @@ export async function academicSearch(input) {
     return { answer: `${id ? `No record for ${id} was found` : `No paper${subject}${limits ? ` (${limits})` : ''} was found`} in ${read.join(', ')}.${gap} No substitute is offered.`, source_count: 0, sources: [], brief: clip(`No paper found: ${id ?? ask.topic}`, 79) + '.', paper_titles: [], dois: [], total_matches: 0, papers: [] };
   }
   const line = (p, i) => {
-    const point = p.abstract && p.abstract.length > 80 ? ` ${/^[A-Z"“(\d]/.test(keySentence(p, groups)) ? keySentence(p, groups) : `…${keySentence(p, groups)}`}` : '';
+    const said = p.abstract && p.abstract.length > 80 ? pointOf(p, groups) : '';
+    const point = said ? `\n${said}` : '';
     return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), ask.open ? 'open access' : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
   };
   const first = top[0];
@@ -310,10 +332,10 @@ export async function academicSearch(input) {
   const short1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
   const lead = ask.doi || ask.pmid || ask.arxiv ? `The record is "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${first.authors?.length ? ` The first author is ${first.authors[0]}${first.authors.length > 3 ? `; all authors: ${first.authors.slice(0, 15).join(', ')}` : ''}.` : ''}`
     : (ask.single || ask.first || first.exact) && first.known ? `The paper is most likely "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${top.length > 1 ? ' Related papers follow it.' : ''}`
-      : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}${total > top.length ? `, from ${total.toLocaleString('en-US')} loose keyword matches` : ''}:`;
+      : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the sentence after each link is from its abstract.${/\bretract/i.test(question) && top.every((p) => p.vias?.includes('OpenAlex')) ? ' None of them is marked as retracted in OpenAlex.' : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts and the number of matches are from OpenAlex or Crossref.' : ''}`,
+    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${/\bretract/i.test(question) && top.every((p) => p.vias?.includes('OpenAlex')) ? ' None of them is marked as retracted in OpenAlex.' : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
     source_count: top.length, sources: top.map(link), brief: one || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),
