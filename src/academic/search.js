@@ -40,7 +40,9 @@ const source = (name) => cached(`acs|${name}`, 7 * 24 * 3600_000, async () => {
 });
 
 const squash = (s) => words(s).join(' ');
-export const sameTitle = (a, b) => { const [x, y] = [squash(a), squash(b)]; return x === y || (Math.min(x.length, y.length) > 14 && (x.startsWith(`${y} `) || y.startsWith(`${x} `))); };
+export const sameTitle = (a, b) => { const [x, y] = [squash(a), squash(b)]; return x === y || (Math.min(x.length, y.length) > 14 && (x.startsWith(`${y} `) || y.startsWith(`${x} `)))
+  // "Multi-XScience: A Large-scale Dataset for ..." is often cited by what follows its name
+  || (Math.min(x.length, y.length) > 40 && (` ${x} `.includes(` ${y} `) || ` ${y} `.includes(` ${x} `))); };
 
 const PLAN = `You help a literature search. Reply with JSON only: {"query": "...", "wordings": [["...", "..."]], "titles": ["..."]}.
 query: 2 to 7 words a scholarly index should be searched with for this request, without words about the kind of paper, date, count or author.
@@ -93,7 +95,7 @@ export function allowed(p, ask) {
   if (p.retracted || NOT_PAPER.test(p.type ?? '') || NOTICE.test(p.title)) return false;
   if (ask.from && !(p.year >= ask.from)) return false;
   if (ask.to && !(p.year && p.year <= ask.to)) return false;
-  if (ask.author && !wroteIt(p, ask.author)) return false;
+  if (ask.author && ![ask.author, ...(ask.coauthors ?? [])].every((a) => wroteIt(p, a))) return false;
   if (ask.journal && squash(p.journal ?? '').replace(/^the /, '') !== squash(ask.journal).replace(/^the /, '')) return false;
   if (ask.peerReviewed && (isPreprint(p) || /^(?:book|book-chapter|report|dissertation|other)$/.test(p.type ?? ''))) return false;
   if (ask.open && p.oa !== true) return false;
@@ -133,7 +135,8 @@ export function order(papers, ask, groups, now = new Date().getFullYear()) {
   });
   // a paper on half the subject is not on the subject; the bar drops only when nothing clears it
   let kept = scored.filter((x) => x.p.known || x.p.exact || x.inAll === 1);
-  if (kept.length < Math.min(3, ask.count)) kept = scored.filter((x) => x.p.known || x.p.exact || x.inAll >= 0.6);
+  // beside the very paper asked for, loosely related ones only distract
+  if (kept.length < Math.min(3, ask.count) && !kept.some((x) => x.p.exact)) kept = scored.filter((x) => x.p.known || x.p.exact || x.inAll >= 0.6);
   // the very paper named stands first, however little known; a short subject may also be some book's title
   const named = (x) => Number(Boolean(x.p.exact && (ask.title || ask.single || words(ask.topic).length > 5)));
   kept.sort((a, b) => named(b) - named(a) || b.n - a.n);
@@ -177,6 +180,13 @@ async function byId(ask) {
   return { papers: papers.slice(0, 1), read, failed };
 }
 
+const fromCrossref = (m) => ({ title: text(m.title?.[0]), year: m.published?.['date-parts']?.[0]?.[0] ?? null, date: (m.published?.['date-parts']?.[0] ?? []).map((n) => String(n).padStart(2, '0')).join('-') || null, cites: m['is-referenced-by-count'] ?? null, abstract: '', type: 'article', doi: m.DOI.toLowerCase(), journal: m['container-title']?.[0] ?? null, authors: (m.author ?? []).map((x) => [x.given, x.family ?? x.name].filter(Boolean).join(' ')), url: `https://doi.org/${m.DOI}`, via: 'Crossref' });
+/** Correction and retraction notices a publisher has tied to a paper. */
+async function noticesFor(doi) {
+  const r = await getJson('Crossref', `https://api.crossref.org/works?filter=updates:${encodeURIComponent(doi)}&rows=10`, { timeoutMs: 9000, gapMs: 1050 });
+  return (r.message?.items ?? []).filter((m) => m.title?.[0] && m.DOI.toLowerCase() !== doi).map((m) => { const u = (m['update-to'] ?? []).find((x) => x.DOI?.toLowerCase() === doi); return { ...fromCrossref(m), notice: u?.type ?? 'update', noticeDate: u?.updated?.['date-time']?.slice(0, 10) ?? null }; });
+}
+
 const LIFE = /\b(?:patient|clinical|disease|cancer|tumou?r|therap|treatment|drug|vaccin|gene|genom|crispr|protein|cell|brain|neuro|cardi|diabet|obes|health|medic|infect|virus|viral|bacteri|antibiotic|microb|sleep|pain|depress|anxiety|autis|alzheimer|dementia|nutrition|diet|vitamin|surg|pregnan|child|mortality|epidemi|immun|exercise|mindful|psych|toxic|microplastic|biolog|enzyme|rna|dna|inhibitor|semaglutide|covid)/i;
 const HARD = /\b(?:algorithm|neural|learning|network|transformer|language models?|diffusion|quantum|robot|comput|retrieval|reinforcement|superconduct|photon|graph|physics|cosmolog|dark matter|gravitation|semiconductor|topolog|theorem|cryptograph|optimi[sz]ation|vision|autonomous|blockchain|federated|llms?|arxiv|perovskite|materials?)/i;
 
@@ -200,12 +210,15 @@ export async function find(ask) {
       size: ask.author ? 12 : 25 })],
   ];
   if (topic) jobs.push(['OpenAlex', () => openAlex({ title: keyWords(topic).slice(0, 6).join(' '), filters: limits, sort: 'cited_by_count:desc' })]);
+  // an author with the journal or year is enough to list the few papers it can be; initials are common in old records
+  if (ask.placed) jobs.push(['OpenAlex', () => openAlex({ filters: limits.map((l) => (l.startsWith('raw_author_name') ? `raw_author_name.search:${encodeURIComponent(surname(ask.author))}` : l)), sort: 'cited_by_count:desc', size: 15 })]);
   // the model's own wording of the subject, when it differs
   jobs.push(['OpenAlex', async () => { const g = await guess; return g?.query && squash(g.query) !== squash(topic) ? openAlex({ query: g.query + kindWords, filters: limits }) : []; }]);
   // titles it remembers are looked up: only one that the index really holds is used
   jobs.push(['OpenAlex', async () => { const g = await guess; return (await Promise.all((g?.titles ?? []).map(async (t) => (await openAlex({ title: t, sort: 'cited_by_count:desc', size: 5 }).catch(() => [])).find((x) => sameTitle(x.title, t))))).filter(Boolean).map((x) => ({ ...x, known: true })); }]);
   // a request that is nothing but a title is looked up word for word, however long it is
-  const bare = words(ask.topic).length > 2 && (ask.title || squash(ask.topic) === squash(ask.question));
+  const long = words(ask.topic).length >= 7; // so many words in a row are a title, not a coincidence
+  const bare = words(ask.topic).length > 2 && (ask.title || long || squash(ask.topic) === squash(ask.question));
   if (bare) jobs.push(['OpenAlex', async () => (await openAlex({ title: ask.topic, sort: 'cited_by_count:desc', size: 5 })).filter((x) => sameTitle(x.title, ask.topic))]);
   const yearsPm = ask.from || ask.to ? ` AND ${ask.from ?? 1800}:${ask.to ?? 3000}[dp]` : '';
   const TYPE = { 'meta-analysis': ' AND meta-analysis[pt]', 'systematic review': ' AND systematic[sb]', 'randomised trial': ' AND randomized controlled trial[pt]', review: ' AND review[pt]' };
@@ -225,10 +238,12 @@ export async function find(ask) {
   const own = keyWords(topic).map((w) => [w]);
   const groups = g?.wordings.length ? g.wordings : own.slice(0, 5);
   // a title given in full names one paper; a subject that some book also has for a title does not
-  const titled = words(ask.topic).length > 2 && (ask.title || ask.single || squash(ask.topic) === squash(ask.question));
+  const titled = words(ask.topic).length > 2 && (ask.title || long || ask.single || squash(ask.topic) === squash(ask.question));
   const all = merge(lists).map((x) => (titled && sameTitle(x.title, ask.topic) ? { ...x, exact: true, known: true } : x));
   const total = topic || ask.author ? lists[0].total ?? null : null;
   const fit = all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted));
+  // several facts of the record already agree, so the words of the subject only rank these
+  if (ask.placed) for (const x of fit) x.known = true;
   return { papers: order(fit, ask, topic ? groups : []), read, failed, groups, seen: all.length, total, exact: fit.some((x) => x.exact) };
 }
 
@@ -244,7 +259,7 @@ const link = (p) => (p.doi ? `https://doi.org/${p.doi}` : p.pmid ? `https://pubm
 const count = (p) => (p.cites === null || p.cites === undefined ? null : `cited ${p.cites.toLocaleString('en-US')} times`);
 
 export function limitsText(ask) {
-  return [ask.kind && { 'meta-analysis': 'meta-analyses', 'systematic review': 'systematic reviews', 'randomised trial': 'randomised trials', review: 'review papers', preprint: 'preprints' }[ask.kind], ask.author && `by ${ask.author}`, ask.journal && `in ${ask.journal}`,
+  return [ask.kind && { 'meta-analysis': 'meta-analyses', 'systematic review': 'systematic reviews', 'randomised trial': 'randomised trials', review: 'review papers', preprint: 'preprints' }[ask.kind], ask.author && `by ${[ask.author, ...(ask.coauthors ?? [])].join(' and ')}`, ask.journal && `in ${ask.journal}`,
     ask.from && ask.to ? (ask.from === ask.to ? `published in ${ask.from}` : `published ${ask.from} to ${ask.to}`) : ask.from ? `published since ${ask.from}` : ask.to ? `published up to ${ask.to}` : null,
     ask.peerReviewed && 'preprints left out', ask.open && 'open access'].filter(Boolean).join(', ');
 }
@@ -258,6 +273,21 @@ export async function academicSearch(input) {
   const catalogue = /\bopen\s?citations\b/i.test(question);
   // a DOI in the request lets the catalogue be read while the paper is looked up
   const early = catalogue && ask.doi ? openCitations(ask.doi) : null;
+  if (ask.notice) {
+    const all = await noticesFor(ask.doi);
+    const day = question.replace(ask.doi, ' ').match(/\b(?:19|20)\d\d-\d\d-\d\d\b/)?.[0];
+    // the date given counts most, then the sort of notice asked for
+    const sort = /\bretract/i.test(question) ? /retract/i : /\b(?:correction|corrigendum|erratum)\b/i.test(question) ? /correct|corrigend|errat/i : null;
+    const fits = (x) => (day && (x.noticeDate === day || x.date === day) ? 4 : 0) + (sort?.test(x.notice) ? 2 : 0) + (sort?.test(x.title) ? 1 : 0);
+    const list = [...all].sort((a, b) => fits(b) - fits(a)).slice(0, 5);
+    console.log(JSON.stringify({ as: clip(question, 1000), topic: `notices for ${ask.doi}`, sources: list.length, of: all.length, ms: Date.now() - t0 }));
+    const say = (x) => `"${x.title}"${x.journal ? `, ${x.journal}` : ''}, DOI ${x.doi} (${x.notice}${x.noticeDate ? `, dated ${x.noticeDate}` : x.date ? `, published ${x.date}` : ''}). ${link(x)}`;
+    return {
+      answer: list.length ? `The notice is DOI ${list[0].doi}: ${say(list[0])}${list.length > 1 ? `\n\nOther notices for the same paper:\n${list.slice(1).map((x) => `- ${say(x)}`).join('\n')}` : ''}\n\nCrossref lists it as an update to ${ask.doi}, the affected work; read live from Crossref.` : `Crossref lists no correction, retraction or other update notice for ${ask.doi}. The publisher may have issued one without registering the link.`,
+      source_count: list.length, sources: list.map(link), brief: list.length ? clip(`The notice is DOI ${list[0].doi}`, 79) + '.' : 'Crossref lists no notice for that DOI.', paper_titles: list.map((x) => x.title), dois: list.map((x) => x.doi), total_matches: all.length,
+      papers: list.map((x) => ({ title: x.title, authors: x.authors, year: x.year, venue: x.journal, doi: x.doi, pmid: null, cited_by: x.cites, open_access: null, url: link(x) })),
+    };
+  }
   const { papers, read, failed, groups, exact, total: indexed } = await find(ask);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;
   const top = papers.slice(0, wanted);
@@ -283,7 +313,7 @@ export async function academicSearch(input) {
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}${total > top.length ? `, from ${total.toLocaleString('en-US')} loose keyword matches` : ''}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the sentence after each link is from its abstract.${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts and the number of matches are from OpenAlex or Crossref.' : ''}`,
+    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the sentence after each link is from its abstract.${/\bretract/i.test(question) && top.every((p) => p.vias?.includes('OpenAlex')) ? ' None of them is marked as retracted in OpenAlex.' : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts and the number of matches are from OpenAlex or Crossref.' : ''}`,
     source_count: top.length, sources: top.map(link), brief: one || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),

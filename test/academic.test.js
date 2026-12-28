@@ -124,3 +124,27 @@ test('the paper named by its full title stands first, however little known', () 
   const named = p({ title, exact: true, known: true, year: 2007, places: [4] });
   assert.equal(order([...famous, named], { topic: title, count: 5 }, [['hip replacement'], ['liability']])[0].title, title);
 });
+
+test('a paper told by its people, journal and year is read as such, not as a subject', () => {
+  const d = readAsk('Find the 1976 IEEE Transactions on Information Theory paper by Whitfield Diffie and Martin Hellman proposing public-key approaches to secure communication. Give the title and DOI.');
+  assert.deepEqual([d.author, d.coauthors, d.journal, d.from, d.to, d.placed, d.topic], ['Whitfield Diffie', ['Martin Hellman'], 'IEEE Transactions on Information Theory', 1976, 1976, true, 'public-key approaches to secure communication']);
+  const b = readAsk('Find the Reviews of Modern Physics article that Immanuel Bloch et al. published in 2008. Title and DOI?');
+  assert.deepEqual([b.author, b.journal, b.from, b.kind, b.topic, b.single], ['Immanuel Bloch', 'Reviews of Modern Physics', 2008, null, '', true]);
+  assert.equal(readAsk('Find review papers on ultracold gases').kind, 'review');
+  const c = readAsk('Find a 2012 CRISPR paper');
+  assert.deepEqual([c.topic, c.from, c.to], ['CRISPR', 2012, 2012]);
+  assert.equal(readAsk('Which NeurIPS 2017 paper introduced the Transformer architecture?').from, null);
+});
+
+test('the wording round a title is not searched', () => {
+  assert.equal(readAsk('A colleague mentioned a 2025 EMNLP paper about Psychology-driven LLM Agents for Panic Prediction. Can you identify it and share the DOI?').topic, 'Psychology-driven LLM Agents for Panic Prediction');
+  assert.equal(readAsk("Find the paper titled 'Effects of Alzheimer's disease on choice blindness'.").title, "Effects of Alzheimer's disease on choice blindness");
+  assert.equal(readAsk('Can you provide an overview of the contributions of Thomas Kuhn to the philosophy of science?').topic, 'Thomas Kuhn philosophy of science');
+  assert.ok(sameTitle('Multi-XScience: A Large-scale Dataset for Extreme Multi-document Summarization of Scientific Articles', 'A Large-scale Dataset for Extreme Multi-document Summarization of Scientific'));
+  assert.ok(!sameTitle('Deep learning for sleep', 'Learning for sleep'));
+});
+
+test('a request for the correction notice is told from one for the paper', () => {
+  assert.ok(readAsk('Find one Crossref correction notice connected by a publisher update-to relation to 10.3389/fnagi.2025.1671477.').notice);
+  assert.ok(!readAsk('Who wrote 10.3389/fnagi.2025.1671477?').notice);
+});
