@@ -40,7 +40,7 @@ const METHOD_Q = /\b(?:measur\w*|estimat\w*|monitor\w*|sens(?:e|or|ing)\w*|predi
 export function asMeasured(title, concepts) {
   if (/\b(?:effects?|influences?|impacts?|dependen(?:t|ce|cy)|characteri[sz]ation|comparison)\b/i.test(title)) return false;
   const ts = concepts.flat().map((t) => `${reEsc(t)}s?`).join('|');
-  const M = '(?:measur\\w*|estimat\\w*|monitor\\w*|extract\\w*|reconstruct\\w*|sensing|sensors?|detection)';
+  const M = '(?:measur\\w*|estimat\\w*|monitor\\w*|extract\\w*|reconstruct\\w*|sensing|sensors?|detection|predict\\w*|calculat\\w*)';
   return new RegExp(`\\b${M}(?: [\\w-]+){0,3} (?:${ts})(?![\\w-])|\\b(?:${ts})(?: [\\w-]+){0,2} ${M}\\b`, 'i').test(title);
 }
 

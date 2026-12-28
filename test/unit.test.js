@@ -708,3 +708,31 @@ test('results headed "Data synthesis" and conclusions headed "and relevance" are
   const now = findings({ abstract: `Importance: ${pad} Results: Bleeding rose (HR 1.43). Conclusions and Relevance: Aspirin raised bleeding.` });
   assert.match(now, /HR 1\.43/); assert.match(now, /Conclusion: Aspirin raised bleeding\.$/);
 });
+
+test('symbols are searched by name, a varied temperature by its effect', async () => {
+  const { inWords } = await import('../src/synthesis.js');
+  const g = inWords('how junction temperature affects R_DS(on)', [['sic mosfet'], ['junction temperature'], ['r_ds on']]);
+  assert.deepEqual(g[0], ['sic mosfet']);
+  assert.ok(g[1].includes('temperature-dependent'));
+  assert.equal(g[2][0], 'on-resistance');
+  assert.deepEqual(inWords('estimate the junction temperature', [['igbt'], ['junction temperature']])[1], ['junction temperature']);
+});
+
+test('background is asked for only when the sources leave the question open, and holds no figure of its own', async () => {
+  const { leavesOpen, soundBackground } = await import('../src/synthesis.js');
+  assert.ok(leavesOpen('The available sources do not provide quantitative measurements of the change [2]. More is needed [1].'));
+  assert.ok(!leavesOpen('On-resistance rises with temperature [1]. The studies do not report humidity [2].'));
+  const q = 'How does 25 degC vs 150 degC change on-resistance?';
+  const ok = 'On-resistance rises between 25 and 150 degC because phonon scattering lowers carrier mobility in the drift region.';
+  assert.equal(soundBackground(ok, q), ok);
+  assert.equal(soundBackground(ok + ' It grows 1.6 times.', q), null);
+  assert.equal(soundBackground(ok + ' [1]', q), null);
+  assert.equal(soundBackground('NONE', q), null);
+});
+
+test('predicting or calculating a quantity is not its effect', async () => {
+  const { asMeasured } = await import('../src/retrieve.js');
+  const c = [['sic mosfet'], ['junction temperature']];
+  assert.ok(asMeasured('Support Vector Regressor-Based SiC MOSFET Junction Temperature Prediction', c));
+  assert.ok(!asMeasured('Temperature-dependent switching loss of 1200 V SiC MOSFETs', c));
+});
