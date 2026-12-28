@@ -11,7 +11,7 @@ import { ownUnits } from './units.js';
 import { answerGiven, givenStudies } from './given.js';
 import { answerNational } from './national.js';
 import { answerRecords, recordIds } from './registry.js';
-import { coverage, retrieve } from './retrieve.js';
+import { coverage, isPreprint, retrieve } from './retrieve.js';
 
 const pieces = (s) => String(s).split(/(?<=[.!?](?:\[\d+\])*["”)]?)\s+(?=[A-Z0-9"“(])/).map((x) => x.trim()).filter(Boolean);
 // a full stop after an abbreviation, or inside an open bracket, does not end a sentence ("(99.8 vs. 96.4 %)")
@@ -135,7 +135,8 @@ async function draft(ask, papers, first = null) {
  * The concept groups in the model's reply. A reply that is not valid JSON as a whole (a stray
  * quote or a missing comma) still yields every inner ["term", ...] list that parses on its own.
  */
-export function planConcepts(out) {
+export function planConcepts(reply) {
+  const out = String(reply).replace(/,?\s*"papers"\s*:\s*\[[^\[\]]*\]?/, ''); // titles are not concepts
   try {
     const c = JSON.parse(out.match(/\{[\s\S]*\}/)[0]).concepts;
     if (Array.isArray(c)) return c.filter(Array.isArray);
@@ -146,6 +147,17 @@ export function planConcepts(out) {
   }
   if (!groups.length) throw new Error('search plan reply held no concept list');
   return groups;
+}
+
+/** Titles of well-known papers the plan remembers; each still has to be found in an index before it is read. */
+export function planPapers(reply) {
+  try { return JSON.parse(`[${String(reply).match(/"papers"\s*:\s*\[([^\[\]]*)\]/)[1]}]`).filter((t) => typeof t === 'string' && t.length > 12 && t.length < 220).slice(0, 3); } catch { return []; }
+}
+
+/** How a "peer-reviewed only" question was met: any preprint record that was still read is named. */
+export function peerNote(papers) {
+  const n = papers.map((p, i) => (isPreprint(p) ? `[${i + 1}]` : null)).filter(Boolean);
+  return n.length ? `peer-reviewed work preferred, but ${n.join(' and ')} ${n.length > 1 ? 'were' : 'was'} read from ${n.length > 1 ? 'preprint records' : 'a preprint record'}` : 'preprints and repository items left out';
 }
 
 /** A draft without its own inferences ("..., implying larger losses"): only what a source states may stand. */
@@ -215,9 +227,9 @@ async function plan(ask) {
   if (!llmEnabled()) return ask;
   try {
     const out = await chat([
-      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. A disease or condition the question names is always a concept of its own, apart from what is measured about it (severity, duration, risk). The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Never use a symbol as a term: name the quantity as titles do (\'on-resistance\' for R_DS(on), \'switching loss\' for E_on and E_off), and give each separately measured quantity its own concept. Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out.' },
+      { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. A disease or condition the question names is always a concept of its own, apart from what is measured about it (severity, duration, risk). The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Never use a symbol as a term: name the quantity as titles do (\'on-resistance\' for R_DS(on), \'switching loss\' for E_on and E_off), and give each separately measured quantity its own concept. Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out. Then add "papers": up to 3 exact titles of the best-known papers that directly study this very question, only ones you are sure exist, best first, or [] if unsure: {"concepts":[...],"papers":["..."]}.' },
       { role: 'user', content: ask.question },
-    ], { timeoutMs: 9000, maxTokens: 700, light: true });
+    ], { timeoutMs: 9000, maxTokens: 850, light: true });
     const all = splitMeasure(ask.question, inWords(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length))).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
     const listed = listedAspects(ask.question);
     const main = withoutTask(withoutAspects(ask.question, all));
@@ -225,7 +237,7 @@ async function plan(ask) {
     const named = withoutTask(all).filter((g) => !main.includes(g)).slice(0, 3);
     // the plan is told to leave such aspects out, so a question on one topic has them read from its own words
     const aspects = !named.length && c.length === 1 ? listed : named;
-    if (c.length) return { ...ask, aspects, concepts: c, terms: c.map((g) => g[0]) };
+    if (c.length) return { ...ask, aspects, known: planPapers(out), concepts: c, terms: c.map((g) => g[0]) };
   } catch (err) { console.error('search plan failed:', err.message); }
   return ask;
 }
@@ -379,7 +391,7 @@ async function build(input) {
   const how = method === 'model'
     ? `Basis: ${mix(used)}, read as abstracts from ${read.join(', ')}. Drafted by ${llmModel()}; each sentence was checked to cite a source containing its figures.`
     : `Basis: ${mix(used)}, read as abstracts from ${read.join(', ')}. Conclusions are quoted, not combined statistically.`;
-  const limits = [ask.from && (ask.to ? `published ${ask.from} to ${ask.to}` : `published since ${ask.from}`), ask.peerReviewed && 'preprints and repository items left out'].filter(Boolean).join(', ');
+  const limits = [ask.from && (ask.to ? `published ${ask.from} to ${ask.to}` : `published since ${ask.from}`), ask.peerReviewed && peerNote(used)].filter(Boolean).join(', ');
   return {
     answer: `${body}\n\n${how}${limits ? ` Limited as asked: ${limits}.` : ''}${ask.details ? ' Citation counts are from OpenAlex, Crossref or Europe PMC.' : ''}${gap}${/\b(?:stud(?:y|ies)|trials?|papers?|abstracts?|sources?|excerpts?) (?:given |listed |provided )?below\b/i.test(question) ? ' The question refers to studies below, but none came with it, so these were searched for instead.' : ''} Not a formal systematic review.\n\n${refs}`,
     source_count: used.length, sources: used.map((p) => p.url), brief: clip(`${used.length} sources: ${ask.terms.join(' ')}`, 80), method, studies: used.map(pub),

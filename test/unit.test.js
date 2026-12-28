@@ -788,3 +788,31 @@ test('a question on a treatment that names its trials is research, not trivia', 
   assert.deepEqual(namedSources(q).trials, ['DAPA-HF', 'EMPEROR-Reduced']);
   assert.ok(asksFact('Are Broughtonia and Perilla both types of mint?'));
 });
+
+test('a preprint is known by its DOI, and an answer never claims to have left out one it read', async () => {
+  const { isPreprint } = await import('../src/retrieve.js');
+  const { peerNote } = await import('../src/synthesis.js');
+  const ax = { title: 'x', kind: 'study', doi: '10.48550/arxiv.2502.03373', cites: 5 };
+  assert.ok(isPreprint(ax));
+  assert.ok(!isPreprint({ kind: 'study', doi: '10.1038/s41586-020-2801-z', journal: 'Nature' }));
+  assert.match(peerNote([{ kind: 'study', doi: '10.1/a' }, ax]), /but \[2\] was read from a preprint record/);
+  assert.equal(peerNote([{ kind: 'study', doi: '10.1/a' }]), 'preprints and repository items left out');
+  const ask = { concepts: [['coffee']], peerReviewed: true };
+  const mk = (title, cites, doi) => ({ title, year: 2024, kind: 'study', cites, abstract: `Coffee.${pad}`, url: doi, doi });
+  assert.deepEqual(rank([mk('Coffee one', 3, '10.48550/arxiv.1'), mk('Coffee two', 300, '10.48550/arxiv.2'), mk('Coffee three', 1, '10.1/b')], ask).map((p) => p.title).sort(), ['Coffee three', 'Coffee two']);
+});
+
+test('well-known papers the plan remembers are read only when real, cited and on the question', async () => {
+  const { withLandmarks } = await import('../src/retrieve.js');
+  const { planConcepts, planPapers } = await import('../src/synthesis.js');
+  const reply = '{"concepts":[["test-time compute","inference scaling"],["reasoning"]],"papers":["Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters"]}';
+  assert.deepEqual(planConcepts(reply), [['test-time compute', 'inference scaling'], ['reasoning']]);
+  assert.equal(planConcepts(reply.replace('"],["reasoning', '",["reasoning')).flat().some((t) => /Optimally/.test(t)), false);
+  assert.equal(planPapers(reply).length, 1);
+  assert.deepEqual(planPapers('{"concepts":[["a"]]}'), []);
+  const mk = (title, cites, extra = {}) => ({ title, year: 2024, kind: 'study', cites, abstract: `Test-time compute for reasoning.${pad}`, url: title, doi: `10.1/${title.length}`, ...extra });
+  const base = ['one a', 'two bb', 'three ccc'].map((t) => mk(t, 1));
+  const ask = { concepts: [['test-time compute'], ['reasoning']] };
+  assert.deepEqual(withLandmarks(base, [mk('landmark dddd', 900)], ask).map((p) => p.title), ['one a', 'two bb', 'landmark dddd', 'three ccc']);
+  assert.equal(withLandmarks(base, [mk('retracted eeeee', 900, { kind: 'retracted' }), mk('uncited ffffff', 2), mk('off topic ggggggg', 900, { abstract: pad.repeat(2) })], ask), base);
+});

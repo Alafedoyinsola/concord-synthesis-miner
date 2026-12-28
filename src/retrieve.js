@@ -7,6 +7,12 @@ import { arxiv, crossref, europePmc, nistDocument, nistIds, openAlex, publicatio
 const DESIGN = { 'systematic review or meta-analysis': 3, 'randomised trial': 2, review: 1.5, study: 1, preprint: 0.5 };
 export const MAX_SOURCES = 7;
 
+const PREPRINT_DOI = /^10\.(?:48550|1101|2139|21203|31234|31219|26434|20944|36227)\//;
+/** A record of a preprint, whatever its database calls it: some arXiv records arrive labelled as articles. */
+export const isPreprint = (p) => p.kind === 'preprint' || Boolean(p.repository) || PREPRINT_DOI.test(p.doi ?? '') || /\b(?:arxiv|biorxiv|medrxiv|ssrn)\b/i.test(p.journal ?? '');
+// computing publishes on arXiv first and its records keep that DOI, so a well-cited one is read, and the answer says so
+const citedArxiv = (p) => /^10\.48550\//.test(p.doi ?? '') && p.cites >= 100;
+
 const squash = (text) => ` ${words(text).flatMap((w) => (w.includes('-') ? [w, ...w.split('-')] : [w])).map(stem).join(' ')} `;
 const phrase = (t) => ` ${words(t).map(stem).join(' ')} `;
 
@@ -99,7 +105,7 @@ export function rank(papers, { concepts, recent, leading, causeOf, from, to, pee
     .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
     .filter((p) => { const k = words(p.title).join(' '); const dup = seen.has(k) || (p.doi && seen.has(p.doi)); seen.add(k); if (p.doi) seen.add(p.doi); return !dup; })
     // limits the question itself sets on what may be read
-    .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || (p.kind !== 'preprint' && !p.repository && !/\bmeeting abstracts\b/i.test(p.journal ?? ''))))
+    .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || ((!isPreprint(p) || citedArxiv(p)) && !/\bmeeting abstracts\b/i.test(p.journal ?? ''))))
     // "what drives X": a paper on what X drives answers another question
     .filter((p) => !causeOf || !asExposure(p.title, concepts.flat()))
     .map((p) => {
@@ -263,6 +269,17 @@ export function withTrials(papers, trials, ask) {
   return [...rest.slice(0, 2), ...good, ...rest.slice(2)];
 }
 
+const sameName = (a, b) => { const [x, y] = [a, b].map((t) => words(t).join(' ')); return x === y || (Math.min(x.length, y.length) > 25 && (x.startsWith(`${y} `) || y.startsWith(`${x} `))); };
+/** Up to two of the field's best-known papers, read third and fourth: real records only, on the question and well cited. */
+export function withLandmarks(papers, found, ask) {
+  const ok = found.filter((p) => p.cites >= 50 && p.abstract.length > 200 && !['retracted', 'protocol'].includes(p.kind) && (!ask.from || p.year >= ask.from) && (!ask.to || p.year <= ask.to)
+    && (!ask.peerReviewed || !isPreprint(p) || citedArxiv(p)) && coverage(ask.concepts, `${p.title} ${p.abstract}`) >= 0.5);
+  const good = ok.filter((p, i) => ok.findIndex((x) => sameName(x.title, p.title)) === i).slice(0, 2);
+  if (!good.length) return papers;
+  const rest = papers.filter((p) => !good.some((g) => (g.doi && g.doi === p.doi) || sameName(g.title, p.title)));
+  return [...rest.slice(0, 2), ...good, ...rest.slice(2)];
+}
+
 const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), ms); })]).finally(() => clearTimeout(t)); };
 
 export async function retrieve(asked) {
@@ -297,8 +314,11 @@ export async function retrieve(asked) {
     ])).flat()),
   ])).flat();
   let best = rank(pool, ask);
+  let landmarks = [];
   // few well-matched reviews usually means the subject is outside life science
   if (economyQuestion(ask.question) || best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
+    // papers the plan remembers by title count only when the index really holds them
+    const known = Promise.all((ask.known ?? []).map((t) => get('OpenAlex', async () => (await openAlex([t], null, { titled: [t], cited: true })).find((p) => sameName(p.title, t)))));
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
       ...(ask.leading || economyQuestion(ask.question) ? [get('OpenAlex', () => openAlex(terms, from, { cited: true }))] : []),
       ...(ask.place ? [get('OpenAlex', () => openAlex([...terms, ask.place[0]], from, { cited: true }))] : []),
@@ -309,6 +329,7 @@ export async function retrieve(asked) {
       ...(concepts.length >= 3 ? concepts.slice(1, 4).map((g) => get('OpenAlex', () => openAlex([concepts[0][0], g[0]], from))) : [])]);
     pool.push(...wide.flat());
     best = rank(pool, ask);
+    landmarks = (await known).flat().filter(Boolean);
     // still thin: search again on the two most specific concepts only, and rank on those
     if (best.length < 3 && concepts.length > 2) {
       const two = terms.slice(0, 2);
@@ -341,6 +362,7 @@ export async function retrieve(asked) {
   }
   best = varied(best, ask);
   if (!ask.aspects?.length && best.length) best = everyPart(best, pool, ask);
+  if (landmarks.length) best = withLandmarks(best, landmarks, ask);
   // the trials and reviews the question names come first, whatever their age
   const named = await byName;
   if (named.length) best = [...named.map((p) => ({ ...p, named: true })), ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
