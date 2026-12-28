@@ -749,3 +749,11 @@ test('a claim about what the abstracts leave out is taken out of the draft', asy
   assert.equal(withoutInference('The effect in both strengthens confidence in the benefit, although longer-term outcomes and sub-populations were not addressed in these abstracts [1][2].'), 'The effect in both strengthens confidence in the benefit [1][2].');
   assert.equal(withoutInference('Pain fell, although mortality was not reduced [1].'), 'Pain fell, although mortality was not reduced [1].');
 });
+
+test('a side paper of a named trial on another matter is not its report', async () => {
+  const { aboutSubject } = await import('../src/named.js');
+  const bp = [['blood pressure', 'hypertension'], ['cardiovascular events']];
+  assert.ok(!aboutSubject({ title: 'Effects of intensive glucose lowering on brain structure and function in type 2 diabetes (ACCORD MIND)', abstract: 'Blood pressure was also recorded.', cites: 500 }, bp));
+  assert.ok(aboutSubject({ title: 'Effects of Intensive Blood-Pressure Control in Type 2 Diabetes Mellitus', abstract: '', cites: 0 }, bp));
+  assert.ok(aboutSubject({ title: 'A randomized trial of intraarterial treatment for acute ischemic stroke', abstract: 'patients with a proximal arterial occlusion', cites: 5248 }, [['mechanical thrombectomy'], ['large-vessel occlusion']]));
+});
