@@ -719,23 +719,6 @@ test('symbols are searched by name, a varied temperature by its effect', async (
   assert.deepEqual(inWords('estimate the junction temperature', [['igbt'], ['junction temperature']])[1], ['junction temperature']);
 });
 
-test('background is asked for only when the sources leave the question open, and holds no figure of its own', async () => {
-  const { leavesOpen, leavesPart, soundBackground } = await import('../src/synthesis.js');
-  const half = 'On-resistance rose from 3.3 to 6.4 [1]. No source among the cited papers provided measured values for turn-on energy (E_on) or turn-off energy (E_off) at either temperature [1][2].';
-  assert.ok(leavesPart(half, 'How does temperature affect on-resistance and turn-off/turn-on losses (E_on, E_off)?'));
-  assert.ok(!leavesPart(half, 'How long do SiC devices last?'));
-  assert.ok(!leavesPart('Losses rise [1]. The studies agree on turn-on and turn-off energy [2].', 'turn-on and turn-off energy'));
-  assert.ok(leavesOpen('The available sources do not provide quantitative measurements of the change [2]. More is needed [1].'));
-  assert.ok(!leavesOpen('On-resistance rises with temperature [1]. The studies do not report humidity [2].'));
-  const q = 'How does 25 degC vs 150 degC change on-resistance?';
-  const ok = 'On-resistance rises between 25 and 150 degC because phonon scattering lowers carrier mobility in the drift region.';
-  assert.equal(soundBackground(ok, q), ok);
-  assert.equal(soundBackground(ok + ' It grows 1.6 times.', q), ok);
-  assert.equal(soundBackground('It grows 1.6 times between these two temperatures in nearly every commercial device sold.', q), null);
-  assert.equal(soundBackground(ok + ' [1]', q), null);
-  assert.equal(soundBackground('NONE', q), null);
-});
-
 test('a voltage class is read in either unit', async () => {
   const { ratingIn } = await import('../src/retrieve.js');
   const r = ratingIn('losses of `1200 V` SiC MOSFETs').re;
