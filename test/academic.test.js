@@ -157,3 +157,29 @@ test('the text under a paper says what it did and found, not its background', ()
   assert.match(pointOf({ title: 't', abstract: 'Smart contracts are programs that run on a blockchain. This risk was illustrated by an attack that moved a large sum of money.' }, [['smart contracts']]), /^Smart contracts are programs/);
   assert.equal(pointOf({ title: 't', abstract: '' }, g), '');
 });
+
+test('a question on whether a paper was retracted is answered from the notices tied to it', async () => {
+  const { statusAsked, gather, sayStatus, misfiled } = await import('../src/academic/status.js');
+  const T = 'Effects of resistance training on microcirculation of bone tissue in postmenopausal women: A systematic review';
+  assert.equal(statusAsked(`What is the publication status of "${T}" (2025): unchanged, corrected or retracted?`).title, T);
+  assert.equal(statusAsked('Is 10.1056/NEJMoa1200303 retracted?')?.doi, '10.1056/nejmoa1200303');
+  assert.equal(statusAsked('Find papers about retracted studies in oncology'), null);
+  assert.equal(statusAsked(`Find "${T}" and give the DOI`), null);
+  const asked = { title: T, doi: null, pmid: null };
+  const twin = { via: 'PubMed', pmid: '1', doi: '10.1/a', title: `${T}.`, journal: 'J', year: 2025, url: 'https://pubmed.ncbi.nlm.nih.gov/1/', notices: [] };
+  const flagged = { via: 'Crossref', doi: '10.1/b', title: `RETRACTED: ${T}`, journal: 'J', year: 2025, url: 'https://doi.org/10.1/b', notices: [{ sort: 'retraction', doi: '10.1/n', date: '2025-11-23', via: 'Retraction Watch, through Crossref' }, { sort: 'retraction', doi: null, via: 'Crossref' }, { sort: 'correction', doi: '10.1/x', via: 'Crossref', other: true, title: 'Corrigendum to another' }] };
+  const other = { ...twin, doi: '10.1/z', title: 'Something else entirely', notices: [{ sort: 'retraction', doi: '10.1/q', via: 'PubMed' }] };
+  const s = sayStatus({ ...gather([twin, flagged, other], asked), failed: [] });
+  assert.equal(s.status, 'retraction');
+  assert.match(s.text, /^RETRACTED: "Effects of resistance/);
+  assert.match(s.text, /23 November 2025/);
+  assert.match(s.text, /second record without the flag \(DOI 10\.1\/a, PMID 1\)/);
+  assert.match(s.text, /appears to concern a different paper/);
+  assert.doesNotMatch(s.text, /10\.1\/q/);
+  const clean = sayStatus({ ...gather([twin], asked), failed: ['Crossref'] });
+  assert.equal(clean.status, 'unchanged');
+  assert.match(clean.text, /Crossref could not be read/);
+  assert.equal(sayStatus({ ...gather([other], asked), failed: [] }), null);
+  assert.ok(misfiled('Corrigendum to “Pharmacological Evolution of Indigofera oblongifolia for Anti-Inflammatory Impacts on the Infected Lung”', T));
+  assert.ok(!misfiled('Correction', T) && !misfiled(`Erratum to: ${T}`, T));
+});

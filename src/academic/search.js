@@ -1,5 +1,6 @@
 // ACADEMIC_SEARCH_GENERAL: finds published papers. Every paper returned is a record read from a database
 // at request time; a title a language model remembers is used only as something to look up.
+import { answerStatus, statusAsked } from './status.js';
 import { cached, clip, getJson, getText, InputError, UpstreamError } from '../http.js';
 import { chat, llmEnabled } from '../llm.js';
 import { stem, words } from '../question.js';
@@ -309,6 +310,11 @@ export async function academicSearch(input) {
       papers: list.map((x) => ({ title: x.title, authors: x.authors, year: x.year, venue: x.journal, doi: x.doi, pmid: null, cited_by: x.cites, open_access: null, url: link(x) })),
     };
   }
+  const checked = statusAsked(question);
+  if (checked) {
+    const r = await answerStatus(checked).catch((err) => { console.error('status check failed:', err.message); return null; });
+    if (r) { console.log(JSON.stringify({ as: clip(question, 1000), topic: `status: ${clip(r.brief, 90)}`, sources: r.source_count, of: 1, ms: Date.now() - t0 })); return r; }
+  }
   const { papers, read, failed, groups, exact, total: indexed } = await find(ask);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;
   const top = papers.slice(0, wanted);
@@ -335,7 +341,7 @@ export async function academicSearch(input) {
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${/\bretract/i.test(question) && top.every((p) => p.vias?.includes('OpenAlex')) ? ' None of them is marked as retracted in OpenAlex.' : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
+    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${/\bretract/i.test(question) && top.every((p) => p.vias?.includes('OpenAlex')) ? ' None of them is marked as retracted in OpenAlex, which can lag behind the notices themselves; the notices in PubMed and Crossref could not be matched to it just now, so check the publisher page before relying on this.' : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
     source_count: top.length, sources: top.map(link), brief: one || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),
