@@ -263,7 +263,11 @@ export function withTrials(papers, trials, ask) {
   return [...rest.slice(0, 2), ...good, ...rest.slice(2)];
 }
 
+const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), ms); })]).finally(() => clearTimeout(t)); };
+
 export async function retrieve(asked) {
+  // studies the question names are looked up beside the main search, not after it, and even while that database rests
+  const byName = asked.question ? within(namedPapers(asked.question, asked.concepts), 13000).catch((e) => { console.error(`named sources left out: ${e.message}`); return []; }) : Promise.resolve([]);
   const placed = withoutPlace(asked);
   const ask = wantsTrials(placed) && placed.concepts.length > 1 ? { ...placed, concepts: placed.concepts.map((g, i) => (i === 1 ? widerOutcome(g) : g)) } : placed;
   const { terms, concepts, from = null, to = null } = ask;
@@ -338,7 +342,7 @@ export async function retrieve(asked) {
   best = varied(best, ask);
   if (!ask.aspects?.length && best.length) best = everyPart(best, pool, ask);
   // the trials and reviews the question names come first, whatever their age
-  const named = ask.question ? await get('Europe PMC', () => namedPapers(ask.question, asked.concepts)) : [];
+  const named = await byName;
   if (named.length) best = [...named.map((p) => ({ ...p, named: true })), ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
   return { papers: await withDetails(best.slice(0, MAX_SOURCES), ask.details), read, failed };
 }

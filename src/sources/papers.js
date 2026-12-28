@@ -15,9 +15,9 @@ const kindOf = (types, title) => {
 };
 
 /** Records matching `query`, most relevant first, or most cited first. */
-export async function europePmc(query, size = 15, { cited = false } = {}) {
+export async function europePmc(query, size = 15, { cited = false, attempts = 1, timeoutMs = 6000 } = {}) {
   return cached(`epmc|${size}|${cited}|${query}`, 6 * 3600_000, async () => {
-    const r = await getJson('Europe PMC', `https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=core&pageSize=${size}${cited ? '&sort=CITED%20desc' : ''}&query=${encodeURIComponent(query)}`, { timeoutMs: 6000, attempts: 1 });
+    const r = await getJson('Europe PMC', `https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=core&pageSize=${size}${cited ? '&sort=CITED%20desc' : ''}&query=${encodeURIComponent(query)}`, { timeoutMs, attempts });
     return (r.resultList?.result ?? []).filter((a) => a.abstractText && a.title).map((a) => ({
       title: clean(a.title).replace(/\.$/, ''), year: Number(a.pubYear) || null, cites: a.citedByCount ?? 0, abstract: clean(a.abstractText),
       kind: kindOf(a.pubTypeList?.pubType ?? [], a.title), doi: a.doi?.toLowerCase() ?? null, via: 'Europe PMC',

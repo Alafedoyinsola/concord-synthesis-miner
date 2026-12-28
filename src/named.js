@@ -1,9 +1,33 @@
 // Sources a question names ("What do the Medical Research Council trial and the Cochrane review say?"):
 // they are looked up by name and read first, since a search on the topic alone can miss both.
 import { groupOf } from './question.js';
-import { europePmc } from './sources/papers.js';
+import { europePmc, pubMed } from './sources/papers.js';
 
-const GENERIC = /^(?:summari[sz]e|synthesi[sz]e|compare|review|describe|explain|discuss|evaluate|assess|how|why|when|where|who|did|has|have|was|were|across|mri|pet|ct|eeg|the|a|an|this|that|what|which|does|do|is|are|clinical|controlled|randomi[sz]ed|cohort|phase|landmark|cochrane|recent|major|first|new|and|or|dna|rna|hiv|covid(?:-19)?|usa?|uk|eu|rct|ii|iii|iv|i)$/i;
+const GENERIC = /^(?:summari[sz]e|combin(?:e|es|ing)|integrat(?:e|ing)|contrast(?:ing)?|weigh|pool(?:ed)?|reconcile|using|given|considering|based|with|from|between|both|do|can|could|should|would|if|in|on|for|by|according|to|synthesi[sz]e|compare|review|describe|explain|discuss|evaluate|assess|how|why|when|where|who|did|has|have|was|were|across|mri|pet|ct|eeg|the|a|an|this|that|what|which|does|do|is|are|clinical|controlled|randomi[sz]ed|cohort|phase|landmark|cochrane|recent|major|first|new|and|or|dna|rna|hiv|covid(?:-19)?|usa?|uk|eu|rct|ii|iii|iv|i)$/i;
+
+// capitals that name a method, a disease, a body or a class of drug, not a study
+const NOT_STUDY = /^(?:crispr|covid|sars|mers|aids|nafld|nash|masld|mash|copd|adhd|ptsd|stemi|nstemi|hfref|hfpef|pcsk\d?|sglt\d?|mosfets?|igbts?|nist|fips|unesco|unicef|nasa|noaa|ipcc|oecd|prisma|grade|picos?|rcts?|mrna|sirna|lgbtq\w*|chatgpt|bert|llms?|elisa|qpcr|embase|medline|pubmed|nsaids?|ssris?|snris?|doacs?|noacs?|who|cdc|fda|ema|nhs|nice|usa|nato|asean|and|or|not|only|vs|json)$/i;
+const POOLED = /\b(?:pooled|meta-?\s?analys\w+|collaboration|individual[- ](?:patient|participant)|combined analysis)\b/i;
+
+/** Trials given by a name in capitals with no "trial" after it: "Combine MR CLEAN with the pooled HERMES analysis". */
+export function capitalNames(question) {
+  const q = String(question);
+  if (!/\b(?:trials?|stud(?:y|ies)|analys[ei]s|pooled|collaboration|registry|results?|findings|evidence)\b/i.test(q) || q === q.toUpperCase()) return [];
+  const out = [];
+  for (const m of q.matchAll(/(?<![\p{L}\d-])[A-Z]{2,}[A-Z\d]*(?:[- ](?:[A-Z]{2,}[A-Z\d]*|[IVX]+|\d{1,2}))*(?![\p{L}\d-])/gu)) {
+    const ws = m[0].split(' ');
+    while (ws.length && NOT_STUDY.test(ws[0])) ws.shift();
+    while (ws.length && NOT_STUDY.test(ws.at(-1))) ws.pop();
+    const name = ws.join(' ');
+    const parts = name.split(/[- ]/).filter((x) => /^[A-Z]{2}/.test(x));
+    const letters = name.replace(/[^A-Z]/g, '').length;
+    const next = q.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    // a short single word in capitals is as likely an abbreviation, unless a study word follows it
+    if (NOT_STUDY.test(name.replace(/[- ]\d+$/, '')) || !(parts.length > 1 ? letters >= 6 : letters >= 5 || (letters >= 4 && /^\s+(?:\w+\s+)?(?:trials?|stud(?:y|ies)|analys[ei]s|collaboration|registry|results)\b/i.test(next)))) continue;
+    out.push({ name, pooled: POOLED.test(q.slice(Math.max(0, m.index - 18), m.index)) || POOLED.test(next.slice(0, 32).split(/[,;.]|\b(?:and|with)\b/)[0]) });
+  }
+  return out;
+}
 
 /** { cochrane, trials } named in a question; `trials` holds names such as "Medical Research Council" or "PREDIMED". */
 export function namedSources(question) {
@@ -20,6 +44,7 @@ export function namedSources(question) {
       if (ws.length > 1 || /^[A-Z][A-Za-z]*[A-Z\d][A-Za-z\d-]*$/.test(name)) out.push(name);
     }
   }
+  for (const { name } of capitalNames(q)) if (!out.some((x) => x.includes(name) || name.includes(x))) out.push(name);
   return { cochrane: /\bcochrane\b/i.test(q), trials: [...new Set(out)].filter((n) => n.length > 2).slice(0, 3) };
 }
 
@@ -34,18 +59,23 @@ export async function namedPapers(question, concepts) {
   // "GLP-1 studies" are studies of the topic, not a study by that name
   const trials = named.trials.filter((t) => !concepts.some((g) => g.some((x) => x.includes(t.toLowerCase()) || t.toLowerCase().includes(x))));
   if (!cochrane && !trials.length) return [];
-  const find = (q, n = 10) => europePmc(q, n, { cited: true }).catch((e) => { console.error(`named source search failed: ${e.message}`); return []; });
+  const find = (q, n = 10, backup = null) => europePmc(q, n, { cited: true, attempts: 2, timeoutMs: 10000 }).catch((e) => { console.error(`named source search failed: ${e.message}`); return backup ? pubMed([backup], n).then((l) => l.map((p) => ({ cites: 0, ...p }))).catch(() => []) : []; });
+  const pooled = new Set(capitalNames(question).filter((x) => x.pooled).map((x) => x.name));
   const topic = concepts.slice(0, 2).map((g) => [...new Set([g[0], ...groupOf(g[0].replace(/ (?:supplement\w*|therapy|treatment|use|intake)$/, '')), ...g.slice(1)])]);
   const [reviews, ...found] = await Promise.all([
     cochrane ? find(`${topic.map((g) => any(g, 'TITLE_ABS')).join(' AND ')} AND JOURNAL:"Cochrane Database Syst Rev"`, 25) : [],
-    ...trials.map((t) => find(`(TITLE:"${t}" OR ABSTRACT:"${t}") AND (${topic.map((g) => any(g, 'TITLE_ABS')).join(' OR ')}) NOT PUB_TYPE:"review" NOT PUB_TYPE:"meta-analysis"`)),
+    // two words in capitals ("MR CLEAN") are telling enough: its own report may word the topic otherwise
+    ...trials.map((t) => find(`(TITLE:"${t}" OR ABSTRACT:"${t}")${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.map((g) => any(g, 'TITLE_ABS')).join(' OR ')})`}${pooled.has(t) ? '' : ' NOT PUB_TYPE:"review" NOT PUB_TYPE:"meta-analysis"'}`, 10, `"${t}"[tiab] AND (${topic.flat().slice(0, 6).map((x) => `"${x}"[tiab]`).join(' OR ')})${pooled.has(t) ? ' AND meta-analysis[pt]' : ' NOT review[pt] NOT meta-analysis[pt]'}`)),
   ]);
   const inTitle = (p) => topic.filter((g) => g.some((t) => p.title.toLowerCase().includes(t))).length;
+  // a name alone can belong to something else: the paper must share a telling word with the question
+  const telling = [...new Set([...topic.flat().flatMap((t) => t.toLowerCase().split(/[\s-]+/)), ...String(question).toLowerCase().match(/[a-z]{6,}/g) ?? []])].filter((w) => w.length > 5 && !/^(?:trials?|studies|analys[ei]s|pooled|combine\w*|improve\w*|outcomes?|results?|evidence|compare\w*|effects?|reduce\w*|caused|patients?|treatment|therapy|clinical|clean|synthes\w+|findings|across|between|should|versus|summari\w+)$/.test(w));
+  const onTopic = (p) => { const s = `${p.title} ${p.abstract}`.toLowerCase(); return !telling.length || telling.some((w) => s.includes(w)); };
   const out = [];
   for (let i = 0; i < trials.length; i++) {
     const t = trials[i].toLowerCase();
     // its own report names it in the title or is the most cited paper that names it
-    const own = found[i].filter((p) => usable(p) && !/review|meta/.test(p.kind)).map((p) => ({ p, v: (p.title.toLowerCase().includes(t) ? 1 : 0) + inTitle(p) + Math.log10(1 + p.cites) + (p.kind === 'randomised trial' ? 1 : 0) - (SIDE.test(p.title) ? 3 : 0) })).sort((a, b) => b.v - a.v);
+    const own = found[i].filter((p) => usable(p) && (pooled.has(trials[i]) ? /meta/.test(p.kind) || POOLED.test(`${p.title} ${p.abstract}`) : !/review|meta/.test(p.kind)) && onTopic(p)).map((p) => ({ p, v: (p.title.toLowerCase().includes(t) ? 1 : 0) + inTitle(p) + Math.log10(1 + p.cites) + (p.kind === 'randomised trial' ? 1 : 0) - (SIDE.test(p.title) ? 3 : 0) })).sort((a, b) => b.v - a.v);
     out.push(...own.slice(0, trials.length > 1 ? 1 : 2).map((x) => x.p));
   }
   // a Cochrane review is updated under new authors: the newest on the topic, and the most cited

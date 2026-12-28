@@ -734,3 +734,12 @@ test('predicting or calculating a quantity is not its effect', async () => {
   assert.ok(asMeasured('Support Vector Regressor-Based SiC MOSFET Junction Temperature Prediction', c));
   assert.ok(!asMeasured('Temperature-dependent switching loss of 1200 V SiC MOSFETs', c));
 });
+
+test('studies named in capitals are found without the word trial after them', async () => {
+  const { capitalNames, namedSources } = await import('../src/named.js');
+  assert.deepEqual(capitalNames('Does thrombectomy help after a stroke? Combine MR CLEAN with the pooled HERMES analysis of five trials.'), [{ name: 'MR CLEAN', pooled: false }, { name: 'HERMES', pooled: true }]);
+  assert.deepEqual(namedSources('Compare SPRINT with ACCORD results on blood pressure').trials, ['SPRINT', 'ACCORD']);
+  assert.deepEqual(namedSources('Combine DAPA-HF and EMPEROR-Reduced trials.').trials, ['DAPA-HF', 'EMPEROR-Reduced']);
+  // abbreviations of methods, diseases and bodies are not studies
+  for (const q of ['Is CRISPR-Cas9 safe in clinical trials of SCD?', 'What do studies say about NAFLD and COPD?', 'What do NIST FIPS 203 standards and studies say about ML-KEM?', 'DO STATINS HELP? STUDIES']) assert.deepEqual(namedSources(q).trials, [], q);
+});

@@ -363,7 +363,7 @@ async function build(input) {
         body = expanded.replace(/\[(\d+)\]/g, (_, n) => `[${full.indexOf(Number(n)) + 1}]`);
         body = markInsignificant(ownUnits(body, used.map((p) => ({ title: p.title, text: p.abstract ?? '' }))));
         method = 'model';
-      }
+      } else console.log(JSON.stringify({ unusable: clip(text, 700), kept: c.kept }));
     } catch (err) { console.error('synthesis draft failed:', err.message); }
   }
   if (!body) { used = papers.slice(0, 6); body = `The studies' own conclusions: ${quoted(papers, ask.concepts)}`; }
