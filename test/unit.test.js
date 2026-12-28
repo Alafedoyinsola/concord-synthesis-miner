@@ -816,3 +816,11 @@ test('well-known papers the plan remembers are read only when real, cited and on
   assert.deepEqual(withLandmarks(base, [mk('landmark dddd', 900)], ask).map((p) => p.title), ['one a', 'two bb', 'landmark dddd', 'three ccc']);
   assert.equal(withLandmarks(base, [mk('retracted eeeee', 900, { kind: 'retracted' }), mk('uncited ffffff', 2), mk('off topic ggggggg', 900, { abstract: pad.repeat(2) })], ask), base);
 });
+
+test('one thing planned twice, once with a loose adjective, is one concept', async () => {
+  const { withoutTwins } = await import('../src/synthesis.js');
+  assert.deepEqual(withoutTwins([['intermittent fasting'], ['metabolic insulin sensitivity', 'homa-ir'], ['insulin sensitivity', 'insulin resistance']]), [['intermittent fasting'], ['insulin sensitivity', 'insulin resistance', 'homa-ir']]);
+  // a real narrowing, or one with no twin, stays
+  const kept = [['breast cancer screening'], ['breast cancer'], ['childhood obesity'], ['obesity'], ['metabolic syndrome']];
+  assert.deepEqual(withoutTwins(kept), kept);
+});

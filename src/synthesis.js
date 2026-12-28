@@ -181,6 +181,21 @@ export function withoutBroad(group) {
   return group.filter((t, i) => i === 0 || !BROAD.has(t));
 }
 
+// words that narrow nothing in a title search: "metabolic insulin sensitivity" is insulin sensitivity
+const LOOSE = /^(?:metabolic|overall|general|systemic|whole[- ]body|human|clinical|physiological|biological)\s+/;
+/**
+ * One thing planned twice, once with a loose adjective ("metabolic insulin sensitivity" beside
+ * "insulin sensitivity"): no title need name both, so they become one concept.
+ */
+export function withoutTwins(groups) {
+  const twin = (g) => groups.find((x) => x !== g && LOOSE.test(g[0]) && x.includes(g[0].replace(LOOSE, '')));
+  const gone = groups.filter(twin);
+  return groups.filter((g) => !gone.includes(g)).map((g) => {
+    const more = gone.filter((x) => twin(x) === g).flatMap((x) => x.slice(1));
+    return more.length ? [...new Set([...g, ...more])].slice(0, 7) : g;
+  });
+}
+
 // what is measured about a condition, as search plans attach it to the condition's name
 const MEASURES = { duration: ['duration', 'shorten', 'length', 'days'], length: ['duration', 'shorten', 'length', 'days'], severity: ['severity', 'severe', 'symptoms'], incidence: ['incidence', 'prevention', 'preventing', 'risk'], frequency: ['frequency', 'incidence', 'episodes'] };
 /**
@@ -230,7 +245,7 @@ async function plan(ask) {
       { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. A disease or condition the question names is always a concept of its own, apart from what is measured about it (severity, duration, risk). The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Never use a symbol as a term: name the quantity as titles do (\'on-resistance\' for R_DS(on), \'switching loss\' for E_on and E_off), and give each separately measured quantity its own concept. Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out. Then add "papers": up to 3 exact titles of the best-known papers that directly study this very question, only ones you are sure exist, best first, or [] if unsure: {"concepts":[...],"papers":["..."]}.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 850, light: true });
-    const all = splitMeasure(ask.question, inWords(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length))).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
+    const all = withoutTwins(splitMeasure(ask.question, inWords(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length)))).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
     const listed = listedAspects(ask.question);
     const main = withoutTask(withoutAspects(ask.question, all));
     const c = listed.length || forAgainst(ask.question) ? topicOnly(ask.question, main, listed.length > 0) : main;
