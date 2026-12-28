@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readQuestion } from '../src/question.js';
 import { parsePubMed } from '../src/sources/papers.js';
 import { mainWordings, rank } from '../src/retrieve.js';
-import { checkDraft, keySentence } from '../src/synthesis.js';
+import { checkDraft, findings, keySentence } from '../src/synthesis.js';
 
 const pad = ' This sentence only makes the abstract long enough to be considered by the ranking step in this test, and says nothing else.'.repeat(2);
 const P = [
@@ -699,4 +699,12 @@ test('an opening without a citation rests on what follows it, unless it has a fi
   assert.equal(withOpening(f), f);
   const same = { ...c, lostOpening: false };
   assert.equal(withOpening(same), same);
+});
+
+test('results headed "Data synthesis" and conclusions headed "and relevance" are both read', () => {
+  const pad = 'Trials were sought in three databases and read by two people. '.repeat(16);
+  const old = findings({ abstract: `Context: ${pad} Data Synthesis: Among 51342 women, aspirin lowered events (OR 0.88). Conclusions: Aspirin lowered events.` });
+  assert.match(old, /OR 0\.88/); assert.match(old, /Conclusion: Aspirin lowered events/);
+  const now = findings({ abstract: `Importance: ${pad} Results: Bleeding rose (HR 1.43). Conclusions and Relevance: Aspirin raised bleeding.` });
+  assert.match(now, /HR 1\.43/); assert.match(now, /Conclusion: Aspirin raised bleeding\.$/);
 });
