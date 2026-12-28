@@ -63,12 +63,36 @@ const SIDE = /\b(?:tools?|rationale|design|baseline|protocol|questionnaire|valid
 const usable = (p) => !/^(?:withdrawn|retracted)/i.test(p.title) && !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200;
 
 /** Whether a trial's paper is on the question's own subject: its title says so, or it is a chief report, much cited, whose abstract does. */
-export const aboutSubject = (p, topic) => {
+export const aboutSubject = (p, topic, name = '') => {
   const split = (s) => s.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
   // most of a phrase's words will do: "intensive systolic blood pressure lowering" is intensive blood pressure control
   const names = (s, g) => { const hay = new Set(split(s)); return (g ?? []).some((t) => { const ws = split(t); return ws.length > 0 && ws.filter((w) => hay.has(w)).length / ws.length > 0.6; }); };
-  return names(p.title, topic[0]) || names(p.title, topic[1]) && names(p.abstract, topic[0]) || (p.cites >= 1000 && topic.some((g) => names(`${p.title} ${p.abstract}`, [...g, ...g.flatMap((t) => t.split(/[\s-]+/).filter((w) => w.length > 6))])));
+  // a name of two words in capitals belongs to one trial, so its chief report may word the subject its own way
+  const loose = /^[A-Z]{2,}[- ][A-Z]{2,}/.test(name) && topic.some((g) => names(`${p.title} ${p.abstract}`, g.flatMap((t) => t.split(/[\s-]+/).filter((w) => w.length > 6))));
+  return names(p.title, topic[0]) || names(p.title, topic[1]) && names(p.abstract, topic[0]) || (p.cites >= 1000 && (loose || names(p.abstract, topic[0])));
 };
+
+/** A trial's chief report is much cited, or new; an analysis of some detail years later is not it. */
+export const chief = (p, name, now = new Date().getFullYear()) => p.cites >= 300 || (p.year >= now - 2 && p.title.toLowerCase().includes(name.toLowerCase()));
+
+/** The registry entry a trial's name stands for: that very name, the largest trial when several share it. */
+export function trialOf(studies, name) {
+  const plain = (x) => String(x ?? '').toLowerCase().replace(/[^a-z\d]/g, '');
+  return (studies ?? []).map((x) => x.protocolSection).filter((p) => plain(p?.identificationModule?.acronym) === plain(name))
+    .sort((a, b) => (b.designModule?.enrollmentInfo?.count ?? 0) - (a.designModule?.enrollmentInfo?.count ?? 0))[0] ?? null;
+}
+
+/** The chief report of a registered trial: of the papers ClinicalTrials.gov ties to it, the most cited on the subject. */
+async function fromRegistry(name, topic) {
+  const r = await getJson('ClinicalTrials.gov', `https://clinicaltrials.gov/api/v2/studies?pageSize=100&fields=NCTId,Acronym,EnrollmentCount,ReferencePMID&filter.advanced=${encodeURIComponent(`AREA[Acronym]"${name}"`)}`, { timeoutMs: 5000, attempts: 1 });
+  const ids = [...new Set((trialOf(r.studies, name)?.referencesModule?.references ?? []).map((x) => x.pmid).filter(Boolean))].slice(0, 200);
+  if (!ids.length) return [];
+  const papers = ((await getJson('iCite', `https://icite.od.nih.gov/api/pubs?pmids=${ids.join(',')}&fl=pmid,title,year,citation_count`, { timeoutMs: 5000, attempts: 1 })).data ?? [])
+    .map((x) => ({ pmid: String(x.pmid), title: x.title ?? '', year: x.year, cites: x.citation_count ?? 0, abstract: '' }));
+  const best = papers.filter((p) => chief(p, name) && aboutSubject(p, topic, name)).sort((a, b) => b.cites - a.cites)[0];
+  if (!best) return [];
+  return (await pubMed([`${best.pmid}[uid]`], 1)).filter((p) => p.abstract).map((p) => ({ ...p, cites: best.cites }));
+}
 
 /** The papers of the named sources, most central first; empty when the question names none. */
 export async function namedPapers(question, concepts) {
@@ -92,10 +116,15 @@ export async function namedPapers(question, concepts) {
   };
   const pooled = new Set(capitalNames(question).filter((x) => x.pooled).map((x) => x.name));
   const topic = concepts.slice(0, 2).map((g) => [...new Set([g[0], ...groupOf(g[0].replace(/ (?:supplement\w*|therapy|treatment|use|intake)$/, '')), ...g.slice(1)])]);
+  const registered = async (t, search) => {
+    const other = search();
+    const own = pooled.has(t) || !/^[A-Z][A-Za-z]*[A-Z\d][A-Za-z\d -]*$/.test(t) ? [] : await fromRegistry(t, topic).catch((e) => { console.error(`trial registry lookup failed: ${e.message}`); return []; });
+    return own.length ? own.map((p) => ({ ...p, report: true })) : other;
+  };
   const [reviews, ...found] = await Promise.all([
     cochrane ? find(`${topic.map((g) => any(g, 'TITLE_ABS')).join(' AND ')} AND JOURNAL:"Cochrane Database Syst Rev"`, 25) : [],
     // two words in capitals ("MR CLEAN") are telling enough: its own report may word the topic otherwise
-    ...trials.map((t) => find(`(TITLE:"${t}" OR ABSTRACT:"${t}")${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.map((g) => any(g, 'TITLE_ABS')).join(' OR ')})`}${pooled.has(t) ? '' : ' NOT PUB_TYPE:"review" NOT PUB_TYPE:"meta-analysis"'}`, 10, `"${t}"[tiab]${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.flat().slice(0, 6).map((x) => `"${x}"[tiab]`).join(' OR ')})`}${pooled.has(t) ? ' AND meta-analysis[pt]' : ' NOT review[pt] NOT meta-analysis[pt]'}`)),
+    ...trials.map((t) => registered(t, () => find(`(TITLE:"${t}" OR ABSTRACT:"${t}")${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.map((g) => any(g, 'TITLE_ABS')).join(' OR ')})`}${pooled.has(t) ? '' : ' NOT PUB_TYPE:"review" NOT PUB_TYPE:"meta-analysis"'}`, 10, `"${t}"[tiab]${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.flat().slice(0, 6).map((x) => `"${x}"[tiab]`).join(' OR ')})`}${pooled.has(t) ? ' AND meta-analysis[pt]' : ' NOT review[pt] NOT meta-analysis[pt]'}`))),
   ]);
   const inTitle = (p) => topic.filter((g) => g.some((t) => p.title.toLowerCase().includes(t))).length;
   // a name alone can belong to something else: the paper must share a telling word with the question
@@ -103,11 +132,11 @@ export async function namedPapers(question, concepts) {
   const onTopic = (p) => { const s = `${p.title} ${p.abstract}`.toLowerCase(); return !telling.length || telling.some((w) => s.includes(w)); };
   const out = [];
   // a big trial has side papers on other matters (ACCORD on glucose, for a question on blood pressure)
-  const main = (p, name) => !/^[A-Z\d -]+$/.test(name) || aboutSubject(p, topic);
+  const main = (p, name) => !/^[A-Z\d -]+$/.test(name) || chief(p, name) && aboutSubject(p, topic, name);
   for (let i = 0; i < trials.length; i++) {
     const t = trials[i].toLowerCase();
     // its own report names it in the title or is the most cited paper that names it
-    const own = found[i].filter((p) => usable(p) && (pooled.has(trials[i]) ? /meta/.test(p.kind) || POOLED.test(`${p.title} ${p.abstract}`) : !/review|meta/.test(p.kind)) && onTopic(p) && main(p, trials[i])).map((p) => ({ p, v: (p.title.toLowerCase().includes(t) ? 1 : 0) + inTitle(p) + Math.log10(1 + p.cites) + (p.kind === 'randomised trial' ? 1 : 0) - (SIDE.test(p.title) ? 3 : 0) })).sort((a, b) => b.v - a.v);
+    const own = found[i].filter((p) => p.report || usable(p) && (pooled.has(trials[i]) ? /meta/.test(p.kind) || POOLED.test(`${p.title} ${p.abstract}`) : !/review|meta/.test(p.kind)) && onTopic(p) && main(p, trials[i])).map((p) => ({ p, v: (p.title.toLowerCase().includes(t) ? 1 : 0) + inTitle(p) + Math.log10(1 + p.cites) + (p.kind === 'randomised trial' ? 1 : 0) - (SIDE.test(p.title) ? 3 : 0) })).sort((a, b) => b.v - a.v);
     out.push(...own.slice(0, trials.length > 1 ? 1 : 2).map((x) => x.p));
   }
   // a Cochrane review is updated under new authors: the newest on the topic, and the most cited

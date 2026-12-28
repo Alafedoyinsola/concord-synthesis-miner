@@ -755,7 +755,7 @@ test('a side paper of a named trial on another matter is not its report', async 
   const bp = [['blood pressure', 'hypertension'], ['cardiovascular events']];
   assert.ok(!aboutSubject({ title: 'Effects of intensive glucose lowering on brain structure and function in type 2 diabetes (ACCORD MIND)', abstract: 'Blood pressure was also recorded.', cites: 500 }, bp));
   assert.ok(aboutSubject({ title: 'Effects of Intensive Blood-Pressure Control in Type 2 Diabetes Mellitus', abstract: '', cites: 0 }, bp));
-  assert.ok(aboutSubject({ title: 'A randomized trial of intraarterial treatment for acute ischemic stroke', abstract: 'patients with a proximal arterial occlusion', cites: 5248 }, [['mechanical thrombectomy'], ['large-vessel occlusion']]));
+  assert.ok(aboutSubject({ title: 'A randomized trial of intraarterial treatment for acute ischemic stroke', abstract: 'patients with a proximal arterial occlusion', cites: 5248 }, [['mechanical thrombectomy'], ['large-vessel occlusion']], 'MR CLEAN'));
 });
 
 test('most words of a subject in a title are enough to be on it', async () => {
@@ -763,4 +763,14 @@ test('most words of a subject in a title are enough to be on it', async () => {
   const bp = [['intensive blood pressure control'], ['cardiovascular events']];
   assert.ok(aboutSubject({ title: 'Effects of Intensive Systolic Blood Pressure Lowering on Cardiovascular Events: Reconciling Results From ACCORD BP and SPRINT', abstract: '', cites: 89 }, bp));
   assert.ok(!aboutSubject({ title: 'Effects of intensive glucose lowering on brain structure (ACCORD MIND)', abstract: '', cites: 500 }, bp));
+});
+
+test("a trial's chief report is told from its side papers, and its registry entry from namesakes", async () => {
+  const { chief, trialOf } = await import('../src/named.js');
+  assert.ok(chief({ title: 'A Randomized Trial of Intensive versus Standard Blood-Pressure Control', year: 2015, cites: 5000 }, 'SPRINT', 2026));
+  assert.ok(!chief({ title: 'Orthostatic Hypotension in the ACCORD Blood Pressure Trial', year: 2016, cites: 80 }, 'ACCORD', 2026));
+  assert.ok(chief({ title: 'Main results of the NEWTRIAL study', year: 2026, cites: 1 }, 'NEWTRIAL', 2026));
+  const s = (acronym, count) => ({ protocolSection: { identificationModule: { acronym }, designModule: { enrollmentInfo: { count } } } });
+  assert.equal(trialOf([s('MI-SPRINT', 9999), s('SPRINT', 30), s('SPRINT', 9361)], 'SPRINT').designModule.enrollmentInfo.count, 9361);
+  assert.equal(trialOf([s('MI-SPRINT', 10)], 'SPRINT'), null);
 });
