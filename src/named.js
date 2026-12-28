@@ -69,7 +69,7 @@ export const aboutSubject = (p, topic, name = '') => {
   const names = (s, g) => { const hay = new Set(split(s)); return (g ?? []).some((t) => { const ws = split(t); return ws.length > 0 && ws.filter((w) => hay.has(w)).length / ws.length > 0.6; }); };
   // a name of two words in capitals belongs to one trial, so its chief report may word the subject its own way
   const loose = /^[A-Z]{2,}[- ][A-Z]{2,}/.test(name) && topic.some((g) => names(`${p.title} ${p.abstract}`, g.flatMap((t) => t.split(/[\s-]+/).filter((w) => w.length > 6))));
-  return names(p.title, topic[0]) || names(p.title, topic[1]) && names(p.abstract, topic[0]) || (p.cites >= 1000 && (loose || names(p.abstract, topic[0])));
+  return names(p.title, topic[0]) || names(p.title, topic[1]) && names(`${p.title} ${p.abstract}`, (topic[0] ?? []).flatMap((t) => [t, ...t.split(/[\s-]+/).filter((w) => w.length > 7)])) || (p.cites >= 1000 && (loose || names(p.abstract, topic[0])));
 };
 
 /** A trial's chief report is much cited, or new; an analysis of some detail years later is not it. */

@@ -774,3 +774,8 @@ test("a trial's chief report is told from its side papers, and its registry entr
   assert.equal(trialOf([s('MI-SPRINT', 9999), s('SPRINT', 30), s('SPRINT', 9361)], 'SPRINT').designModule.enrollmentInfo.count, 9361);
   assert.equal(trialOf([s('MI-SPRINT', 10)], 'SPRINT'), null);
 });
+
+test('a chief report that words the treatment its own way still counts', async () => {
+  const { aboutSubject } = await import('../src/named.js');
+  assert.ok(aboutSubject({ title: 'Endovascular thrombectomy after large-vessel ischaemic stroke: a meta-analysis of individual patient data from five randomised trials', abstract: '', cites: 6499 }, [['mechanical thrombectomy'], ['large-vessel occlusion']], 'HERMES'));
+});
