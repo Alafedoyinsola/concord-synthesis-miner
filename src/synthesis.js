@@ -149,7 +149,9 @@ export function planConcepts(out) {
 }
 
 /** A draft without its own inferences ("..., implying larger losses"): only what a source states may stand. */
-export const withoutInference = (text) => String(text).replace(/,?\s*(?:thereby |thus |which )?(?:implying|implies)\b[^.;\[\]]*?(?=\s*(?:\[\d|[.;]\s|[.;]?$))/gim, '');
+export const withoutInference = (text) => String(text).replace(/,?\s*(?:thereby |thus |which )?(?:implying|implies)\b[^.;\[\]]*?(?=\s*(?:\[\d|[.;]\s|[.;]?$))/gim, '')
+  // "although subgroups were not addressed in these abstracts": nothing here can check what a source leaves out
+  .replace(/,\s*(?:although|though|but|while|however)\s[^.;\[\]]*?\bnot (?:\w+ly )?(?:addressed|reported|assessed|examined|covered|discussed|described|evaluated)\s+(?:in|by)\s+(?:these|the|either|both)\s+(?:\w+ )?(?:abstracts?|sources?)\b[^.;\[\]]*?(?=\s*(?:\[\d|[.;]\s|[.;]?$))/gim, '');
 
 // words that say how something did, not what it was: every field's titles use them
 const RATIO_CI = /\b(?:RR|OR|HR|SIR|SMR|IRR|relative risks?|(?:hazard|odds|risk|rate|incidence|mortality) ratios?)\b[^()\[\];]{0,30}?\d\.\d+\s*[(;,]\s*95\s?%\s*(?:CI|confidence interval)s?\s*[:=,]?\s*(\d+\.\d+)\s*(?:[-\u2013]|to|,)\s*(\d+\.\d+)/gi;

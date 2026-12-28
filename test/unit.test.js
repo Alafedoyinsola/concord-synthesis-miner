@@ -743,3 +743,9 @@ test('studies named in capitals are found without the word trial after them', as
   // abbreviations of methods, diseases and bodies are not studies
   for (const q of ['Is CRISPR-Cas9 safe in clinical trials of SCD?', 'What do studies say about NAFLD and COPD?', 'What do NIST FIPS 203 standards and studies say about ML-KEM?', 'DO STATINS HELP? STUDIES']) assert.deepEqual(namedSources(q).trials, [], q);
 });
+
+test('a claim about what the abstracts leave out is taken out of the draft', async () => {
+  const { withoutInference } = await import('../src/synthesis.js');
+  assert.equal(withoutInference('The effect in both strengthens confidence in the benefit, although longer-term outcomes and sub-populations were not addressed in these abstracts [1][2].'), 'The effect in both strengthens confidence in the benefit [1][2].');
+  assert.equal(withoutInference('Pain fell, although mortality was not reduced [1].'), 'Pain fell, although mortality was not reduced [1].');
+});
