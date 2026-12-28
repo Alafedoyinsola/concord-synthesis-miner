@@ -77,9 +77,20 @@ export function withoutPlace(ask) {
   return { ...ask, concepts, terms: concepts.map((g) => g[0]), place: ask.concepts.find(isPlace).filter((t) => t.length > 2) };
 }
 
+/** The voltage class a question on a device names, as papers write it: "1200 V", "1200-V", "1.2 kV". */
+export function ratingIn(question = '') {
+  const m = String(question).replace(/[`"]/g, '').match(/\b(\d+(?:\.\d+)?)[\s-]?(k?)V\b(?!\s*(?:to|vs))/);
+  if (!m) return null;
+  const v = Number(m[1]) * (m[2] ? 1000 : 1);
+  if (v < 100) return null;
+  const one = (n, u) => `${String(n).replace('.', '\\.')}[\\s-]?${u}`;
+  return { text: `${v} V`, re: new RegExp(`(?<![\\d.])(?:${one(v, 'V')}|${one(v / 1000, 'kV')})\\b`) };
+}
+
 export function rank(papers, { concepts, recent, leading, causeOf, from, to, peerReviewed, question, place }, now = new Date().getFullYear()) {
   const seen = new Set();
   const economy = economyQuestion(question);
+  const rating = ratingIn(question);
   const effectAsked = question && EFFECT_Q.test(question) && !METHOD_Q.test(question);
   // one paper found twice: PubMed gives no citation count, so the copy kept takes the other's
   const cites = new Map();
@@ -99,6 +110,7 @@ export function rank(papers, { concepts, recent, leading, causeOf, from, to, pee
         + (leading ? Math.log10(1 + p.cites) * 1.5 : 0) // the leading studies are the ones the field cites
         + (causeOf && CAUSE_TITLE.test(p.title) ? 3 : 0) - (question && oneplace(p.title, question) ? 3 : 0) - (effectAsked && asMeasured(p.title, concepts) ? 5 : 0)
         + (economy ? Math.log10(1 + p.cites) * 1.2 - (MEDICAL.test(`${p.title} ${p.journal ?? ''}`) ? 8 : 0) : 0)
+        + (rating && rating.re.test(`${p.title} ${p.abstract}`) ? 3 : 0)
         + (place && coverage([place], `${p.title} ${p.abstract}`) ? 3 : 0)
         - (p.repository && !p.cites && p.kind !== 'preprint' ? 2 : 0) - (/zenodo/i.test(p.journal ?? '') && !p.cites ? 3 : 0); // self-deposited and cited by nobody
       // "ex-post evaluations on the effectiveness of X": a review of what X achieves need not name the outcome in its title
@@ -288,6 +300,7 @@ export async function retrieve(asked) {
       ...(ask.place ? [get('OpenAlex', () => openAlex([...terms, ask.place[0]], from, { cited: true }))] : []),
       // the main concept alone: all terms at once can miss the central paper on it
       ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : []),
+      ...(ratingIn(ask.question) && concepts.length > 1 ? concepts.slice(1, 4).map((g) => get('OpenAlex', () => openAlex([`${ratingIn(ask.question).text} ${concepts[0][0]}`, g[0]], from))) : []),
       // and with each other part of the question on its own
       ...(concepts.length >= 3 ? concepts.slice(1, 4).map((g) => get('OpenAlex', () => openAlex([concepts[0][0], g[0]], from))) : [])]);
     pool.push(...wide.flat());

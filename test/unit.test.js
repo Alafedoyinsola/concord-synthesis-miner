@@ -730,9 +730,19 @@ test('background is asked for only when the sources leave the question open, and
   const q = 'How does 25 degC vs 150 degC change on-resistance?';
   const ok = 'On-resistance rises between 25 and 150 degC because phonon scattering lowers carrier mobility in the drift region.';
   assert.equal(soundBackground(ok, q), ok);
-  assert.equal(soundBackground(ok + ' It grows 1.6 times.', q), null);
+  assert.equal(soundBackground(ok + ' It grows 1.6 times.', q), ok);
+  assert.equal(soundBackground('It grows 1.6 times between these two temperatures in nearly every commercial device sold.', q), null);
   assert.equal(soundBackground(ok + ' [1]', q), null);
   assert.equal(soundBackground('NONE', q), null);
+});
+
+test('a voltage class is read in either unit', async () => {
+  const { ratingIn } = await import('../src/retrieve.js');
+  const r = ratingIn('losses of `1200 V` SiC MOSFETs').re;
+  for (const t of ['A 1200-V, 60-A module', '1.2 kV MOSFETs', '1200 V 14 mOhm']) assert.ok(r.test(t), t);
+  for (const t of ['a 6.5 kV module', '11200 V', '3-kV']) assert.ok(!r.test(t), t);
+  assert.equal(ratingIn('a 5 V supply'), null);
+  assert.equal(ratingIn('green tea and vitamin V'), null);
 });
 
 test('predicting or calculating a quantity is not its effect', async () => {
