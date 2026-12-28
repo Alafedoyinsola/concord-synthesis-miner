@@ -702,7 +702,7 @@ test('an opening without a citation rests on what follows it, unless it has a fi
 });
 
 test('results headed "Data synthesis" and conclusions headed "and relevance" are both read', () => {
-  const pad = 'Trials were sought in three databases and read by two people. '.repeat(16);
+  const pad = 'Trials were sought in three databases and read by two people. '.repeat(26);
   const old = findings({ abstract: `Context: ${pad} Data Synthesis: Among 51342 women, aspirin lowered events (OR 0.88). Conclusions: Aspirin lowered events.` });
   assert.match(old, /OR 0\.88/); assert.match(old, /Conclusion: Aspirin lowered events/);
   const now = findings({ abstract: `Importance: ${pad} Results: Bleeding rose (HR 1.43). Conclusions and Relevance: Aspirin raised bleeding.` });
