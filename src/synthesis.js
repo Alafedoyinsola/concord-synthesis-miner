@@ -126,7 +126,7 @@ async function draft(ask, papers, first = null) {
     { role: 'user', content: `Question: ${ask.question}${papers.some((p) => p.named) ? `\n(The question names certain trials or reviews. They are among the sources: ${papers.map((p, i) => (p.named ? `[${i + 1}]` : null)).filter(Boolean).join(', ')}. For each one named, state its own main result with the figure and confidence interval its abstract gives, before anything else.)` : ''}${ask.details ? '\n(A reference list with every DOI, venue, year and citation count is added below your text, so leave DOIs out and write about the findings.)' : ''}\n\nSources:\n${list}` },
     ...(first ? [
       { role: 'assistant', content: first.text },
-      { role: 'user', content: `These sentences were rejected, because they cite no source or contain a figure that is not in a source they cite:\n${first.dropped.map((x) => `- ${x}`).join('\n')}\nReturn the whole synthesis again with those sentences corrected: add the right citations, and remove or replace any figure the cited source does not state. Return only the synthesis.` },
+      { role: 'user', content: first.lone && !first.dropped.length ? 'This rests on one source only. Write the whole synthesis again, adding what the other sources above report on the question, each with its citation. If a study the question names is not among the sources, say so once at most, and answer from the reviews and other studies given. Return only the synthesis.' : `These sentences were rejected, because they cite no source or contain a figure that is not in a source they cite:\n${first.dropped.map((x) => `- ${x}`).join('\n')}\nReturn the whole synthesis again with those sentences corrected: add the right citations, and remove or replace any figure the cited source does not state. Return only the synthesis.` },
     ] : []),
   ], { timeoutMs: first ? 9000 : 20000, maxTokens: 1600 });
 }
@@ -346,17 +346,20 @@ async function build(input) {
       let c = checkDraft(text, papers, ask.question);
       // the correction costs a second model request (a daily quota), so only when the first draft cannot stand
       // or has lost its opening sentence, which holds the direct answer, or much of its body
-      if ((needsCorrection(c) || lostNamed(c, papers)) && Date.now() - t0 < 24000) {
+      // sound but resting on one source alone: that is a summary, not a synthesis
+      const lone = (x) => x.kept >= 3 && cited(x.text).size === 1 && papers.length >= 3;
+      if ((needsCorrection(c) || lostNamed(c, papers) || lone(c)) && Date.now() - t0 < 24000) {
         // one chance to correct what the check rejected; the corrected text is checked just the same
         try {
-          const again = checkDraft(withoutInference(await draft(ask, papers, { text, dropped: c.dropped })), papers, ask.question);
-          if (again.kept > c.kept || (lostNamed(c, papers) && !lostNamed(again, papers) && again.kept >= 3) || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
+          const again = checkDraft(withoutInference(await draft(ask, papers, { text, dropped: c.dropped, lone: lone(c) })), papers, ask.question);
+          if (lone(c) ? again.kept >= 3 && cited(again.text).size >= 2 : again.kept > c.kept || (lostNamed(c, papers) && !lostNamed(again, papers) && again.kept >= 3) || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
         } catch (err) { console.error('correction failed:', err.message); }
       }
       c = withOpening(c);
       removed = c.dropped.length;
       if (removed) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
-      if (c.kept >= 3 && cited(c.text).size >= 2) {
+      // checked sentences from one source still answer better than unconnected quotations
+      if (c.kept >= 3 && cited(c.text).size >= 1) {
         // renumber to the sources the surviving text really cites
         const order = [...cited(c.text)].sort((a, b) => a - b);
         const expanded = c.text.replace(/\[(\d+(?:\s*[,–-]\s*\d+)+)\]/g, (_, g) => g.split(/\s*,\s*/).flatMap((x) => { const [a, b] = x.split(/\s*[–-]\s*/).map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; }).map((n) => `[${n}]`).join(''));

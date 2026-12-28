@@ -757,3 +757,10 @@ test('a side paper of a named trial on another matter is not its report', async 
   assert.ok(aboutSubject({ title: 'Effects of Intensive Blood-Pressure Control in Type 2 Diabetes Mellitus', abstract: '', cites: 0 }, bp));
   assert.ok(aboutSubject({ title: 'A randomized trial of intraarterial treatment for acute ischemic stroke', abstract: 'patients with a proximal arterial occlusion', cites: 5248 }, [['mechanical thrombectomy'], ['large-vessel occlusion']]));
 });
+
+test('most words of a subject in a title are enough to be on it', async () => {
+  const { aboutSubject } = await import('../src/named.js');
+  const bp = [['intensive blood pressure control'], ['cardiovascular events']];
+  assert.ok(aboutSubject({ title: 'Effects of Intensive Systolic Blood Pressure Lowering on Cardiovascular Events: Reconciling Results From ACCORD BP and SPRINT', abstract: '', cites: 89 }, bp));
+  assert.ok(!aboutSubject({ title: 'Effects of intensive glucose lowering on brain structure (ACCORD MIND)', abstract: '', cites: 500 }, bp));
+});

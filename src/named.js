@@ -64,7 +64,9 @@ const usable = (p) => !/^(?:withdrawn|retracted)/i.test(p.title) && !['retracted
 
 /** Whether a trial's paper is on the question's own subject: its title says so, or it is a chief report, much cited, whose abstract does. */
 export const aboutSubject = (p, topic) => {
-  const names = (s, g) => (g ?? []).some((t) => s.toLowerCase().replace(/-/g, ' ').includes(t.toLowerCase().replace(/-/g, ' ')));
+  const split = (s) => s.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
+  // most of a phrase's words will do: "intensive systolic blood pressure lowering" is intensive blood pressure control
+  const names = (s, g) => { const hay = new Set(split(s)); return (g ?? []).some((t) => { const ws = split(t); return ws.length > 0 && ws.filter((w) => hay.has(w)).length / ws.length > 0.6; }); };
   return names(p.title, topic[0]) || names(p.title, topic[1]) && names(p.abstract, topic[0]) || (p.cites >= 1000 && topic.some((g) => names(`${p.title} ${p.abstract}`, [...g, ...g.flatMap((t) => t.split(/[\s-]+/).filter((w) => w.length > 6))])));
 };
 
