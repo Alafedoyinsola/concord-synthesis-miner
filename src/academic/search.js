@@ -1,5 +1,6 @@
 // ACADEMIC_SEARCH_GENERAL: finds published papers. Every paper returned is a record read from a database
 // at request time; a title a language model remembers is used only as something to look up.
+import { answerRecord, recordAsked } from './record.js';
 import { answerStatus, statusAsked } from './status.js';
 import { cached, clip, getJson, getText, InputError, UpstreamError } from '../http.js';
 import { chat, llmEnabled } from '../llm.js';
@@ -315,6 +316,11 @@ export async function academicSearch(input) {
     const r = await answerStatus(checked).catch((err) => { console.error('status check failed:', err.message); return null; });
     if (r) { console.log(JSON.stringify({ as: clip(question, 1000), topic: `status: ${clip(r.brief, 90)}`, sources: r.source_count, of: 1, ms: Date.now() - t0 })); return r; }
   }
+  const wants = catalogue ? null : recordAsked(question, ask);
+  if (wants) {
+    const r = await answerRecord(wants).catch((err) => { console.error('record lookup failed:', err.message); return null; });
+    if (r) { console.log(JSON.stringify({ as: clip(question, 1000), topic: `record: ${r.brief}`, sources: r.source_count, of: 1, ms: Date.now() - t0 })); return r; }
+  }
   const { papers, read, failed, groups, exact, total: indexed } = await find(ask);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;
   const top = papers.slice(0, wanted);
@@ -329,7 +335,7 @@ export async function academicSearch(input) {
   const line = (p, i) => {
     const said = p.abstract && p.abstract.length > 80 ? pointOf(p, groups) : '';
     const point = said ? `\n${said}` : '';
-    return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), ask.open ? 'open access' : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
+    return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), one && p.pmid ? `PMID ${p.pmid}` : null, ask.open ? 'open access' : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
   };
   const first = top[0];
   const one = Boolean(ask.doi || ask.pmid || ask.arxiv);

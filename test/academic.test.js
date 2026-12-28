@@ -183,3 +183,20 @@ test('a question on whether a paper was retracted is answered from the notices t
   assert.ok(misfiled('Corrigendum to “Pharmacological Evolution of Indigofera oblongifolia for Anti-Inflammatory Impacts on the Infected Lung”', T));
   assert.ok(!misfiled('Correction', T) && !misfiled(`Erratum to: ${T}`, T));
 });
+
+test('a record asked for from a named database is told in that database\'s own figures', async () => {
+  const { recordAsked, fromEuropePmc, sayRecord } = await import('../src/academic/record.js');
+  const read = (q) => recordAsked(q, readAsk(q));
+  const a = read('Locate bibliographic metadata in Europe PMC as of 2026-12-19 for DOI 10.1002/anie.201711060: title, journal, publication year, PMID, open-access flag, and citation count.');
+  assert.deepEqual([a.db, a.doi, a.asOf, a.fields], [['Europe PMC'], '10.1002/anie.201711060', '2026-12-19', ['title', 'journal', 'year', 'pmid', 'open', 'cites']]);
+  assert.equal(read('Who wrote 10.1002/anie.201711060?'), null); // no database named
+  assert.equal(read('Find Europe PMC papers on electrosynthesis with their PMIDs'), null); // no paper named
+  assert.equal(read('Which papers citing 10.1002/anie.201711060 are in Europe PMC? Give titles.'), null);
+  assert.equal(read('Give the PubMed ID and title of 10.1002/anie.201711060'), null);
+  const rec = fromEuropePmc({ id: '29292849', source: 'MED', title: 'Electrifying Organic Synthesis.', pubYear: '2018', pmid: '29292849', doi: '10.1002/anie.201711060', isOpenAccess: 'Y', citedByCount: 702 });
+  const { text } = sayRecord(a, [['Europe PMC', rec], ['PubMed', { journal: 'Angewandte Chemie', url: 'u' }]], '2026-12-28');
+  assert.match(text, /Citation count: 702 \(Europe PMC\)/);
+  assert.match(text, /PMID: 29292849\n- Open access: Yes \(flag Y\)/);
+  assert.match(text, /Journal: Angewandte Chemie \(from PubMed; the Europe PMC record does not give it\)/);
+  assert.match(text, /not the one of 2026-12-19/);
+});
