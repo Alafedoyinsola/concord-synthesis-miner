@@ -13,9 +13,9 @@ const POOLED = /\b(?:pooled|meta-?\s?analys\w+|collaboration|individual[- ](?:pa
 /** Trials given by a name in capitals with no "trial" after it: "Combine MR CLEAN with the pooled HERMES analysis". */
 export function capitalNames(question) {
   const q = String(question);
-  if (!/\b(?:trials?|stud(?:y|ies)|analys[ei]s|pooled|collaboration|registry|results?|findings|evidence)\b/i.test(q) || q === q.toUpperCase()) return [];
+  if (!/\b(?:trials?|stud(?:y|ies)|analys[ei]s|pooled|collaboration|registry|results?|findings|evidence|combin(?:e|es|ing)|compar(?:e|es|ing)|synthesi[sz]\w*|reconcile)\b/i.test(q) || q === q.toUpperCase()) return [];
   const out = [];
-  for (const m of q.matchAll(/(?<![\p{L}\d-])[A-Z]{2,}[A-Z\d]*(?:[- ](?:[A-Z]{2,}[A-Z\d]*|[IVX]+|\d{1,2}))*(?![\p{L}\d-])/gu)) {
+  for (const m of q.matchAll(/(?<![\p{L}\d-])[A-Z]{2,}[A-Z\d]*(?:[- ](?:[A-Z]{2,}[A-Z\d]*|[IVX]+|\d{1,2}))*(?:-[A-Z][a-z]{3,})?(?![\p{L}\d-])/gu)) {
     const ws = m[0].split(' ');
     while (ws.length && NOT_STUDY.test(ws[0])) ws.shift();
     while (ws.length && NOT_STUDY.test(ws.at(-1))) ws.pop();

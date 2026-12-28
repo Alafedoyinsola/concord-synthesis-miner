@@ -779,3 +779,12 @@ test('a chief report that words the treatment its own way still counts', async (
   const { aboutSubject } = await import('../src/named.js');
   assert.ok(aboutSubject({ title: 'Endovascular thrombectomy after large-vessel ischaemic stroke: a meta-analysis of individual patient data from five randomised trials', abstract: '', cites: 6499 }, [['mechanical thrombectomy'], ['large-vessel occlusion']], 'HERMES'));
 });
+
+test('a question on a treatment that names its trials is research, not trivia', async () => {
+  const { asksFact } = await import('../src/facts.js');
+  const { namedSources } = await import('../src/named.js');
+  const q = 'Do SGLT2 inhibitors reduce hospitalisation in heart failure? Combine DAPA-HF and EMPEROR-Reduced.';
+  assert.ok(!asksFact(q));
+  assert.deepEqual(namedSources(q).trials, ['DAPA-HF', 'EMPEROR-Reduced']);
+  assert.ok(asksFact('Are Broughtonia and Perilla both types of mint?'));
+});
