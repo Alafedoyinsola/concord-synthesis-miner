@@ -87,6 +87,8 @@ const KIND = {
   preprint: (p) => isPreprint(p),
 };
 const isPreprint = (p) => p.type === 'preprint' || p.via === 'arXiv' || p.repository || /\b(?:arxiv|biorxiv|medrxiv|ssrn|research square|preprints?)\b/i.test(p.journal ?? '');
+// a conference's one-page abstracts are neither reviewed nor papers
+const isMeetingAbstract = (p) => /\bmeeting abstracts?\b|\babstracts of\b|\bconference abstracts?\b/i.test(p.journal ?? '');
 const NOT_PAPER = /^(?:dataset|paratext|peer-review|erratum|editorial|letter|libguides|supplementary-materials|reference-entry|grant|retraction)$/;
 const NOTICE = /^\s*(?:erratum|corrigendum|correction(?: to)?\b|retract(?:ed|ion)|withdrawn|author correction|expression of concern|response to|reply to|table of contents|front matter|supplementary|daily briefing|briefing chat|podcast|news\b|obituary|book review)/i;
 
@@ -100,7 +102,7 @@ export function allowed(p, ask) {
   if (ask.to && !(p.year && p.year <= ask.to)) return false;
   if (ask.author && ![ask.author, ...(ask.coauthors ?? [])].every((a) => wroteIt(p, a))) return false;
   if (ask.journal && squash(p.journal ?? '').replace(/^the /, '') !== squash(ask.journal).replace(/^the /, '')) return false;
-  if (ask.peerReviewed && (isPreprint(p) || /^(?:book|book-chapter|report|dissertation|other)$/.test(p.type ?? ''))) return false;
+  if (ask.peerReviewed && (isPreprint(p) || isMeetingAbstract(p) || /^(?:book|book-chapter|report|dissertation|other)$/.test(p.type ?? ''))) return false;
   if (ask.open && p.oa !== true) return false;
   return !ask.kind || KIND[ask.kind](p);
 }
@@ -133,7 +135,7 @@ export function order(papers, ask, groups, now = new Date().getFullYear()) {
     let n = inTitle * 3 + inAll * 2.5 + place * 4 + pace * 1.3 - (/^(?:book|book-chapter|report|dissertation|other)$/.test(p.type ?? '') ? 1.5 : 0) - (p.journal ? 0 : 0.8) + (p.abstract ? 0.3 : -1.2) + (p.known ? (ask.first || ask.single ? 6 : 2) : 0);
     if (ask.first) n += fame * 1.1;
     if (ask.latest && !ask.first) n += Math.max(0, 3 - (now - (p.year ?? 0))) * 0.6;
-    if (/\bprotocol\b/i.test(p.title)) n -= 3;
+    if (/\bprotocol\b/i.test(p.title) || isMeetingAbstract(p)) n -= 3;
     return { p, n, inTitle, inAll };
   });
   // a paper on half the subject is not on the subject; the bar drops only when nothing clears it
@@ -285,7 +287,7 @@ export function pointOf(p, groups = []) {
 export function limitsText(ask) {
   return [ask.kind && { 'meta-analysis': 'meta-analyses', 'systematic review': 'systematic reviews', 'randomised trial': 'randomised trials', review: 'review papers', preprint: 'preprints' }[ask.kind], ask.author && `by ${[ask.author, ...(ask.coauthors ?? [])].join(' and ')}`, ask.journal && `in ${ask.journal}`,
     ask.from && ask.to ? (ask.from === ask.to ? `published in ${ask.from}` : `published ${ask.from} to ${ask.to}`) : ask.from ? `published since ${ask.from}` : ask.to ? `published up to ${ask.to}` : null,
-    ask.peerReviewed && 'preprints left out', ask.open && 'open access'].filter(Boolean).join(', ');
+    ask.peerReviewed && 'preprints and meeting abstracts left out', ask.open && 'open access'].filter(Boolean).join(', ');
 }
 
 /** A paper told by its people and year: the answer, or null when the index holds none that fits. */

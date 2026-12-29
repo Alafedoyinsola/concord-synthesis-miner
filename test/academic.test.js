@@ -238,3 +238,11 @@ test('a line announcing the task is no part of the topic', async () => {
   assert.equal(a.topic, 'low-iridium PEM water electrolysis catalysts');
   assert.deepEqual([a.from, a.to], [2023, 2025]);
 });
+
+test('a meeting abstract is no peer-reviewed study', async () => {
+  const { allowed } = await import('../src/academic/search.js');
+  const p = { title: 'Low iridium loadings', type: 'article', year: 2024, journal: 'ECS Meeting Abstracts' };
+  assert.equal(allowed(p, { peerReviewed: true }), false);
+  assert.equal(allowed({ ...p, journal: 'Journal of The Electrochemical Society' }, { peerReviewed: true }), true);
+  assert.equal(allowed(p, {}), true);
+});
