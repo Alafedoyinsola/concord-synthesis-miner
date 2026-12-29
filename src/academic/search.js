@@ -153,8 +153,11 @@ export function withPair(papers, topic) {
 }
 
 export function order(papers, ask, groups, now = new Date().getFullYear()) {
+  // a title with every word of the subject is on the subject, whatever wordings a model added
+  const own = groups.length ? keyWords(ask.topic ?? '').map((w) => [w]) : [];
   const scored = papers.map((p) => {
-    const inTitle = match(groups, p.title), inAll = match(groups, `${p.title} ${p.abstract}`);
+    const whole = own.length > 1 && match(own, p.title) === 1;
+    const inTitle = whole ? 1 : match(groups, p.title), inAll = whole ? 1 : match(groups, `${p.title} ${p.abstract}`);
     const cites = p.cites ?? 0, age = Math.max(1, now - (p.year ?? now) + 1);
     const fame = Math.log10(1 + cites), pace = Math.log10(1 + cites / age);
     const place = p.places.reduce((n, i) => n + 1 / (4 + i), 0);

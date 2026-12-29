@@ -159,6 +159,12 @@ test('the text under a paper says what it did and found, not its background', ()
   assert.equal(pointOf({ title: 't', abstract: '' }, g), '');
 });
 
+test('a title with every word of the subject is not outranked for lacking a wording the model added', () => {
+  const p = (title, cites) => ({ title, cites, year: 2023, abstract: 'x'.repeat(90), journal: 'J', doi: title, places: [3], vias: ['OpenAlex'], type: 'article' });
+  const out = order([p('Silicon and perovskite solar cell materials: stability and degradation', 100), p('Stability of perovskite solar cells: issues and prospects', 524)], { topic: 'perovskite solar cell stability', count: 5 }, [['perovskite solar cell'], ['degradation', 'operational lifetime']], 2026);
+  assert.match(out[0].title, /^Stability of/);
+});
+
 test('a paper PubMed alone returned gets its real citation count, and never a made-up nought', async () => {
   const [p] = merge([[{ title: 'A paper', doi: '10.1/a', cites: 0, via: 'PubMed' }]]);
   assert.equal(p.cites, null);
