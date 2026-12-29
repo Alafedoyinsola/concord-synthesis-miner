@@ -64,6 +64,20 @@ export function yearLimits(q, now = new Date().getFullYear()) {
 }
 
 /** The aspects a question lists to consider ("considering cost, safety and noise"), one group each. */
+/**
+ * "whether A and B improve C": two separate things, each with its own literature. The two concept
+ * groups, or null; a question on the two used together is about one thing.
+ */
+export function pairAsked(question, groups) {
+  const q = String(question).toLowerCase();
+  if (/\b(?:combin\w+|together|plus|synerg\w+|interact\w*|co-?administ\w+|adjunct\w*)\b/.test(q)) return null;
+  const m = q.match(/\b((?:[\p{L}\p{N}-]+ ){0,4}[\p{L}\p{N}-]+) and ((?:[\p{L}\p{N}-]+ ){0,4}?[\p{L}\p{N}-]+) (?:(?:each|both|can|may|might|actually|really|do|does) )*(?:improves?|reduces?|prevents?|lowers?|helps?|increases?|affects?|influences?|protects?|works?|raises?|decreases?|cuts?|slows?|treats?|boosts?)\b/u);
+  if (!m) return null;
+  const naming = (part) => groups.find((g) => g.some((t) => t.length > 3 && part.includes(t)));
+  const [a, b] = [naming(m[1]), naming(m[2])];
+  return a && b && a !== b ? [a, b] : null;
+}
+
 // "non-drug therapies" is a family of treatments: a search on the phrase finds one or two of them
 const NON_DRUG = /\b(?:non-?\s?drug|drug-free|non-?\s?pharmac\w+|without (?:drugs|medication|medicines?))\b/i;
 const NON_DRUG_KINDS = [['exercise', 'physical activity', 'exercise therapy'], ['cognitive behavioral therapy', 'cognitive behavioural therapy', 'cognitive-behavioral', 'cognitive behavioural', 'psychological therapies', 'psychological interventions'], ['mindfulness', 'meditation'], ['acupuncture'], ['spinal manipulation', 'manipulative therapy', 'manual therapy', 'massage']];

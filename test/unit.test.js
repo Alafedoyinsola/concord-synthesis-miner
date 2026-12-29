@@ -851,3 +851,15 @@ test('laboratory pain tests are left out of a treatment family', async () => {
   const got = byAspect([paper('Spinal manipulation and pressure pain thresholds in asymptomatic and chronic pain populations'), paper('Spinal manipulation for chronic pain: a meta-analysis')], { question: 'q', family: true, aspects: [['spinal manipulation']], concepts: [['chronic pain']], terms: ['chronic pain'] });
   assert.deepEqual(got.map((p) => p.title), ['Spinal manipulation for chronic pain: a meta-analysis']);
 });
+
+test('two separate things asked about together are each read on their own', async () => {
+  const { pairAsked } = await import('../src/question.js');
+  const g = [['fluoride toothpaste'], ['powered toothbrushes', 'electric toothbrush'], ['oral health']];
+  assert.deepEqual(pairAsked('what do they jointly show about whether fluoride toothpaste and powered toothbrushes improve oral health, and where do they diverge?', g), [g[0], g[1]]);
+  assert.equal(pairAsked('Does the combination of fluoride toothpaste and powered toothbrushes improve oral health?', g), null);
+  assert.equal(pairAsked('Does fluoride toothpaste improve oral health and quality of life?', g), null);
+  const { eachSide } = await import('../src/retrieve.js');
+  const p = (title, cites) => ({ title, abstract: `${title}. `.repeat(8), cites, year: 2015, kind: 'systematic review or meta-analysis' });
+  const out = eachSide([[p('Fluoride toothpaste for caries', 900), p('Fluoride toothpaste dose and oral health', 100), p('Fluoride toothpaste for road paint', 90)], [p('Powered toothbrushes for plaque', 500)]], [p('A brush with a paste', 1)], { concepts: g, pair: [g[0], g[1]], question: 'q' });
+  assert.deepEqual(out.slice(0, 2).map((x) => x.title), ['Fluoride toothpaste for caries', 'Powered toothbrushes for plaque']); assert.equal(out.length, 4);
+});

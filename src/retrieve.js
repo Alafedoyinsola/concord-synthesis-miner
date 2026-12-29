@@ -181,6 +181,24 @@ const resting = (name) => (rest.get(name) ?? 0) > Date.now();
 const ASPECT_WORDS = [[/environment|climate|emission/, ['environmental', 'emissions', 'carbon', 'life cycle', 'decarbonization']], [/safe|risk|accident/, ['safety', 'accident', 'accidents', 'risk', 'mortality']], [/econom|cost|financ|viab/, ['economic', 'economics', 'cost', 'costs', 'levelized cost', 'investment']]];
 export const aspectWords = (group) => [...new Set([...group, ...ASPECT_WORDS.filter(([re]) => re.test(group[0])).flatMap(([, w]) => w)])];
 
+/** Sources for a question on two separate things: the most cited reviews of each in turn, then papers on both. */
+export function eachSide(sides, both, ask, landmarks = []) {
+  const others = ask.concepts.filter((g) => !ask.pair.includes(g));
+  const ranked = sides.map((list, i) => rank(list, { ...ask, concepts: [ask.pair[i]] }).filter((p) => p.inTitle === 1)
+    .map((p) => ({ ...p, score: p.score + Math.log10(1 + p.cites) * 2 + coverage(others, `${p.title} ${p.abstract}`) * 2 })).sort((a, b) => b.score - a.score));
+  if (ranked.some((l) => !l.length)) return both;
+  const out = [];
+  const add = (p) => { if (p && !out.some((x) => (x.doi && x.doi === p.doi) || x.title === p.title)) out.push(p); };
+  // after the first of each, only papers that also deal with the outcome asked about
+  const fits = (p) => p && (!others.length || coverage(others, `${p.title} ${p.abstract}`) > 0);
+  for (const l of ranked) add(l[0]);
+  for (const l of ranked) add(l.slice(1).find(fits));
+  for (const p of landmarks.filter((x) => /review|meta/.test(x.kind) && x.abstract?.length > 200 && fits(x)).slice(0, 2)) add(p);
+  for (const l of ranked) add(l.slice(1).filter(fits)[1]);
+  for (const p of [...both, ...ranked.flat().filter(fits)]) add(p);
+  return out;
+}
+
 /**
  * Sources for a question that lists aspects to consider: about the main topic by title, two for each
  * aspect in turn (naming it in the title, well cited and broad ones first), then the rest.
@@ -369,6 +387,13 @@ export async function retrieve(asked) {
     const chosen = byAspect([...pool, ...more.flat()], ask);
     if (chosen.length >= 4) best = chosen;
   }
+  if (ask.pair) {
+    const sides = await Promise.all(ask.pair.map((g) => Promise.all([
+      get('Europe PMC', () => europePmc(`${field([g], 'TITLE')} AND ${REVIEWS}${epYears}`, 12, { cited: true })),
+      get('OpenAlex', () => openAlex([g[0]], from, { cited: true, reviews: true, titled: g.slice(0, 4) })),
+    ]).then((r) => r.flat())));
+    best = eachSide(sides, best, ask, landmarks);
+  }
   // asked to reconcile differing results: reviews blur them, so the most cited trials are read too
   if (wantsTrials(ask)) best = withTrials(best, await get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 1), 'TITLE')}${concepts[1] ? ` AND ${field(concepts.slice(1, 2).map(widerOutcome), 'TITLE_ABS')}` : ''} AND ${TRIALS}${epYears}`, 20, { cited: true })), ask);
   if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
@@ -385,9 +410,9 @@ export async function retrieve(asked) {
     if (fresh.length >= 5) best = [...fresh, ...best.filter((p) => !fresh.includes(p))];
   }
   best = varied(best, ask);
-  if (!ask.aspects?.length && best.length) best = everyPart(best, pool, ask);
-  if (landmarks.length) best = withLandmarks(best, landmarks, ask);
-  if (reviews.length) best = withReviews(best, reviews, ask);
+  if (!ask.aspects?.length && !ask.pair && best.length) best = everyPart(best, pool, ask);
+  if (landmarks.length && !ask.pair) best = withLandmarks(best, landmarks, ask);
+  if (reviews.length && !ask.pair) best = withReviews(best, reviews, ask);
   // the trials and reviews the question names come first, whatever their age
   const named = await byName;
   if (named.length) best = [...named.map((p) => ({ ...p, named: true })), ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
