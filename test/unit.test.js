@@ -844,3 +844,10 @@ test('non-drug treatment as a whole is read kind by kind', async () => {
   assert.equal(treatmentFamily('Does acupuncture, a non-drug therapy, help chronic pain?', groups), null);
   assert.equal(treatmentFamily('Do opioids help chronic pain?', groups), null);
 });
+
+test('laboratory pain tests are left out of a treatment family', async () => {
+  const { byAspect } = await import('../src/retrieve.js');
+  const paper = (title) => ({ title, abstract: `${title}. `.repeat(6), cites: 50, year: 2020, kind: 'systematic review or meta-analysis' });
+  const got = byAspect([paper('Spinal manipulation and pressure pain thresholds in asymptomatic and chronic pain populations'), paper('Spinal manipulation for chronic pain: a meta-analysis')], { question: 'q', family: true, aspects: [['spinal manipulation']], concepts: [['chronic pain']], terms: ['chronic pain'] });
+  assert.deepEqual(got.map((p) => p.title), ['Spinal manipulation for chronic pain: a meta-analysis']);
+});

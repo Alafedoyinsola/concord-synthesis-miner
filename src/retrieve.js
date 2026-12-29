@@ -185,7 +185,10 @@ export const aspectWords = (group) => [...new Set([...group, ...ASPECT_WORDS.fil
  * Sources for a question that lists aspects to consider: about the main topic by title, two for each
  * aspect in turn (naming it in the title, well cited and broad ones first), then the rest.
  */
+// tests of pain in the laboratory or in healthy people do not show whether a treatment helps patients
+const NOT_PATIENTS = /\b(?:pressure pain|pain thresholds?|hypoalgesi\w*|asymptomatic|pain-free|healthy (?:adults|participants|volunteers|subjects)|experimental(?:ly)?[- ]induced)\b/i;
 export function byAspect(papers, ask) {
+  if (ask.family) papers = papers.filter((p) => !NOT_PATIENTS.test(p.title));
   const groups = ask.aspects.map(aspectWords);
   const ranked = rank(papers, { ...ask, concepts: ask.concepts.slice(0, 1) }).filter((p) => p.inTitle === 1)
     .map((p) => ({ ...p, score: p.score + Math.log10(1 + p.cites) * 1.5 + coverage(groups, `${p.title} ${p.abstract}`) * 4 }))
