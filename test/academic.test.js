@@ -246,3 +246,10 @@ test('a meeting abstract is no peer-reviewed study', async () => {
   assert.equal(allowed({ ...p, journal: 'Journal of The Electrochemical Society' }, { peerReviewed: true }), true);
   assert.equal(allowed(p, {}), true);
 });
+
+test('the quote under a paper is its own finding, not an earlier study', async () => {
+  const { pointOf } = await import('../src/academic/search.js');
+  const abstract = 'Our previous study has demonstrated that a novel antagonist, LJ-1888, ameliorates fibrosis in the obstructed kidney. The present study examined the protective effects of LJ-2698 on diabetic kidney disease. LJ-2698 effectively prevented kidney injuries such as albuminuria and fibrosis in diabetic mice as much as losartan.';
+  const said = pointOf({ abstract });
+  assert.match(said, /LJ-2698 effectively prevented/); assert.match(said, /present study examined/); assert.doesNotMatch(said, /LJ-1888/);
+});
