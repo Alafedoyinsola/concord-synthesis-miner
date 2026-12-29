@@ -32,10 +32,10 @@ const sortOf = (s) => (/retract|withdraw|removal/i.test(s) ? 'retraction' : /con
 const LITTLE = new Set('a an the of on in to for from by with and or not is are was were be as at its their this that'.split(' '));
 export const titleQuery = (t) => [...new Set(words(plainTitle(t)).flatMap((w) => w.split('-')).filter((w) => w.length > 1 && !LITTLE.has(w)))].slice(0, 14).map((w) => `${w}[ti]`).join(' AND ');
 
-async function fromPubMed({ doi, pmid, title }) {
+async function fromPubMed({ doi, pmid, title, any }) {
   const E = 'https://eutils.ncbi.nlm.nih.gov/entrez/eutils';
   let ids = pmid ? [pmid] : [];
-  const terms = [title && titleQuery(title), doi && `${doi}[aid]`].filter(Boolean);
+  const terms = [title && titleQuery(title), doi && `${doi}[aid]`, any && any.map((d) => `"${d}"[aid]`).join(' OR ')].filter(Boolean);
   ids.push(...(await Promise.all(terms.map((t) => getJson('PubMed', `${E}/esearch.fcgi?db=pubmed&retmode=json&retmax=20&sort=relevance&term=${encodeURIComponent(t)}`, { timeoutMs: 6000 })))).flatMap((x) => x.esearchresult?.idlist ?? []));
   ids = [...new Set(ids)];
   if (!ids.length) return [];
@@ -59,6 +59,28 @@ async function fromCrossref({ doi, title }) {
     notices: [...(m['updated-by'] ?? []).map((u) => ({ sort: sortOf(`${u.type} ${u.label ?? ''}`), doi: u.DOI?.toLowerCase() ?? null, date: day(u.updated), via: u.source === 'retraction-watch' ? 'Retraction Watch, through Crossref' : 'Crossref' })).filter((u) => u.sort),
       ...(PREFIX.test(m.title[0]) ? [{ sort: 'retraction', doi: null, via: 'Crossref' }] : [])],
   }));
+}
+
+/**
+ * The notices tied to each paper of a list, read by DOI from both PubMed and Crossref. A source that does
+ * not answer in time is named as unread for that paper, never taken as "nothing found".
+ */
+export async function noticesOn(papers, ms = 8000) {
+  const dois = [...new Set(papers.map((p) => p.doi).filter(Boolean))];
+  const inTime = (run) => { let t; return Promise.race([run(), new Promise((_, no) => { t = setTimeout(() => no(new Error('too slow')), ms); })]).finally(() => clearTimeout(t)); };
+  const pm = dois.length ? inTime(() => fromPubMed({ doi: null, any: dois })).catch((e) => { console.error(`PubMed notices failed: ${e.message}`); return null; }) : [];
+  const cr = new Map(await Promise.all(dois.map(async (d) => [d, await inTime(() => fromCrossref({ doi: d })).catch((e) => { console.error(`Crossref notices failed: ${e.message}`); return null; })])));
+  return tieNotices(papers, await pm, cr);
+}
+
+/** Each paper with what the two sources say of it: read is where a record of it was found. */
+export function tieNotices(papers, pubmed, crossrefByDoi) {
+  return papers.map((p) => {
+    const records = [...(pubmed ?? []).filter((r) => (p.doi && r.doi === p.doi) || (p.pmid && r.pmid === p.pmid)), ...(crossrefByDoi.get(p.doi) ?? [])];
+    const read = ['PubMed', 'Crossref'].filter((v) => records.some((r) => r.via === v));
+    const sorts = [...new Set(records.flatMap((r) => r.notices.map((n) => n.sort)))];
+    return { read, status: ['retraction', 'expression of concern', 'correction'].find((s) => sorts.includes(s)) ?? (read.length ? 'none' : 'unread') };
+  });
 }
 
 /** Is a notice's title about another paper? Publishers do sometimes tie a notice to the wrong DOI. */

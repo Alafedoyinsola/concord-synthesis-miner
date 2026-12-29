@@ -1,7 +1,7 @@
 // ACADEMIC_SEARCH_GENERAL: finds published papers. Every paper returned is a record read from a database
 // at request time; a title a language model remembers is used only as something to look up.
 import { answerRecord, recordAsked } from './record.js';
-import { answerStatus, statusAsked } from './status.js';
+import { answerStatus, noticesOn, statusAsked } from './status.js';
 import { cached, clip, getJson, getText, InputError, UpstreamError } from '../http.js';
 import { chat, llmEnabled } from '../llm.js';
 import { stem, words } from '../question.js';
@@ -308,6 +308,26 @@ export function limitsText(ask) {
     ask.peerReviewed && 'preprints and meeting abstracts left out', ask.open && 'open access'].filter(Boolean).join(', ');
 }
 
+const STATUS = { none: 'no retraction or correction notice on record', correction: 'corrected, not retracted', 'expression of concern': 'under an expression of concern, not retracted', retraction: 'RETRACTED', unread: 'retraction status not confirmed' };
+const upTo = (n) => (n === 1 ? 'one' : String(n));
+
+/** What the notice check covered, said for the papers listed. */
+export function sayChecked(states, dropped = []) {
+  const both = states.filter((s) => s.read.length === 2).length, single = states.filter((s) => s.read.length === 1).length, none = states.length - both - single;
+  const where = [both && `${both === states.length ? 'every paper' : upTo(both)} in both PubMed and Crossref`, single && `${single === states.length ? 'every paper' : upTo(single)} in only one of the two (${[...new Set(states.filter((s) => s.read.length === 1).flatMap((s) => s.read))].join(' or ')})`, none && `${none === states.length ? 'none could be read' : `${upTo(none)} in neither`}`].filter(Boolean).join(', ');
+  const bad = states.filter((s) => s.status === 'retraction').length;
+  return ` Retraction status was checked by DOI on ${new Date().toISOString().slice(0, 10)}: ${where}${none === states.length ? '' : `; ${bad ? `${upTo(bad)} carr${bad === 1 ? 'ies' : 'y'} a retraction notice` : 'none of those read carries a retraction notice'}`}. A notice not yet registered would not show.${dropped.length ? ` Left out because retracted: ${dropped.map((p) => `"${p.title}" (${p.doi})`).join('; ')}.` : ''}`;
+}
+
+/** The limits of a list of papers as evidence, from their records alone. */
+export function evidenceLimits(papers) {
+  const reviews = papers.filter((p) => p.type === 'review' || /\b(?:review|meta-analysis)\b/i.test(p.title)).length;
+  const bare = papers.filter((p) => !p.abstract).length, newest = papers.filter((p) => p.year >= new Date().getFullYear() - 1).length;
+  return ` Evidence limits: ${[reviews ? `${upTo(reviews)} of the ${papers.length} ${reviews === 1 ? 'is a review' : 'are reviews'}, which restate other studies rather than add independent data` : null,
+    `only abstracts were read, not full texts, so study quality and risk of bias were not assessed${bare ? `, and ${upTo(bare)} had no abstract to read` : ''}`,
+    newest ? `${upTo(newest)} appeared in the last two years, so ${newest === 1 ? 'its citation count says' : 'their citation counts say'} little yet` : null, 'this is a ranked selection, not a systematic search'].filter(Boolean).join('; ')}.`;
+}
+
 /** A paper told by its people and year: the answer, or null when the index holds none that fits. */
 async function answerIntroduced(ask) {
   const people = ask.people.map((n) => `raw_author_name.search:${encodeURIComponent(surname(n))}`);
@@ -380,7 +400,16 @@ export async function academicSearch(input) {
   }
   const { papers, read, failed, groups, exact, total: indexed } = await find(ask);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;
-  const top = papers.slice(0, wanted);
+  let top = papers.slice(0, wanted), states = null, dropped = [];
+  if (/\bretract/i.test(question) && top.length) {
+    // two spare papers are checked too, to stand in for any that proves retracted
+    const pool = papers.slice(0, wanted > 1 ? wanted + 2 : 1);
+    const all = await noticesOn(pool);
+    const gone = (p, i) => wanted > 1 && !p.known && all[i].status === 'retraction';
+    dropped = pool.filter((p, i) => gone(p, i) && i < wanted);
+    top = pool.filter((p, i) => !gone(p, i)).slice(0, wanted);
+    states = top.map((p) => all[pool.indexOf(p)]);
+  }
   const limits = limitsText(ask);
   const subject = ask.topic ? ` on ${ask.topic}` : '';
   const gap = failed.length ? ` ${failed.join(' and ')} could not be read, so papers listed only there are missing.` : '';
@@ -392,7 +421,7 @@ export async function academicSearch(input) {
   const line = (p, i) => {
     const said = p.abstract && p.abstract.length > 80 ? pointOf(p, groups) : '';
     const point = said ? `\n${said}` : '';
-    return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), one && p.pmid ? `PMID ${p.pmid}` : null, ask.open ? 'open access' : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
+    return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), one && p.pmid ? `PMID ${p.pmid}` : null, ask.open ? 'open access' : null, states ? STATUS[states[i].status] : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
   };
   const first = top[0];
   const one = Boolean(ask.doi || ask.pmid || ask.arxiv);
@@ -404,7 +433,7 @@ export async function academicSearch(input) {
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${/\bretract/i.test(question) && top.every((p) => p.vias?.includes('OpenAlex')) ? ' None of them is marked as retracted in OpenAlex, which can lag behind the notices themselves; the notices in PubMed and Crossref could not be matched to it just now, so check the publisher page before relying on this.' : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
+    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
     source_count: top.length, sources: top.map(link), brief: one || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),

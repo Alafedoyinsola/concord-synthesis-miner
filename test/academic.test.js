@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAsk } from '../src/academic/ask.js';
-import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf } from '../src/academic/search.js';
+import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, sayChecked, evidenceLimits } from '../src/academic/search.js';
+import { tieNotices } from '../src/academic/status.js';
 
 test('a request for papers is read into its topic and its limits', () => {
   const r = (q) => readAsk(q, 2026);
@@ -156,6 +157,16 @@ test('the text under a paper says what it did and found, not its background', ()
   // only background in the abstract: its fullest sentence that stands by itself
   assert.match(pointOf({ title: 't', abstract: 'Smart contracts are programs that run on a blockchain. This risk was illustrated by an attack that moved a large sum of money.' }, [['smart contracts']]), /^Smart contracts are programs/);
   assert.equal(pointOf({ title: 't', abstract: '' }, g), '');
+});
+
+test('a list of papers has each one\'s notices tied to it, and an unread source is never called clean', () => {
+  const rec = (via, doi, sorts = []) => ({ via, doi, pmid: null, notices: sorts.map((sort) => ({ sort })) });
+  const s = tieNotices([{ doi: 'a' }, { doi: 'b' }, { doi: 'c' }, { doi: null }], [rec('PubMed', 'a'), rec('PubMed', 'b', ['correction'])], new Map([['a', [rec('Crossref', 'a')]], ['b', [rec('Crossref', 'b', ['retraction'])]], ['c', null]]));
+  assert.deepEqual(s.map((x) => x.status), ['none', 'retraction', 'unread', 'unread']);
+  assert.match(sayChecked(s.slice(0, 1)), /every paper in both PubMed and Crossref; none of those read carries/);
+  assert.match(sayChecked(s), /2 in both PubMed and Crossref, 2 in neither; one carries a retraction notice/);
+  assert.match(sayChecked(s.slice(2)), /none could be read\. A notice/);
+  assert.match(evidenceLimits([{ title: 'X: a review', year: 2015, abstract: 'a' }, { title: 'Y', year: 2015, abstract: '' }]), /one of the 2 is a review.*one had no abstract/);
 });
 
 test('a question on whether a paper was retracted is answered from the notices tied to it', async () => {
