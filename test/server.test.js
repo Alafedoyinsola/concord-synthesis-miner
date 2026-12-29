@@ -75,7 +75,7 @@ test('an outage at one database is named and does not stop the answer', async ()
   assert.equal(status, 200); assert.equal(body.source_count, 4); assert.match(body.answer, /PubMed could not be read/);
 });
 
-test('a question without a topic is answered as such, with no studies', async () => {
+test('a question without a topic is answered as such, with what would settle it and no studies', async () => {
   const { status, body } = await ask('does the evidence support a positive effect?');
-  assert.equal(status, 200); assert.equal(body.source_count, 0); assert.match(body.answer, /does not name/);
+  assert.equal(status, 200); assert.match(body.answer, /does not name/); assert.match(body.answer, /^Not established/); assert.match(body.answer, /confidence interval that excludes no effect/); assert.deepEqual(body.studies, []); assert.equal(body.sources.length, body.source_count);
 });
