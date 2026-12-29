@@ -51,7 +51,7 @@ async function fromPubMed({ doi, pmid, title, any }) {
 
 async function fromCrossref({ doi, title }) {
   const items = [];
-  if (doi) { const r = await getJson('Crossref', `https://api.crossref.org/works/${encodeURIComponent(doi)}`, { timeoutMs: 6000, gapMs: 250 }).catch((e) => { if (/404/.test(e.message)) return null; throw e; }); if (r?.message) items.push(r.message); }
+  if (doi) { const r = await getJson('Crossref', `https://api.crossref.org/works/${encodeURIComponent(doi)}`, { timeoutMs: 6000, gapMs: 250, attempts: 3 }).catch((e) => { if (/404/.test(e.message)) return null; throw e; }); if (r?.message) items.push(r.message); }
   if (title) items.push(...((await getJson('Crossref', `https://api.crossref.org/works?rows=5&query.bibliographic=${encodeURIComponent(plainTitle(title))}&select=DOI,title,updated-by,container-title,issued,type,author,volume,issue,page,published-online,publisher`, { timeoutMs: 9000, attempts: 1 })).message?.items ?? []));
   return items.filter((m, i) => m.title?.[0] && items.findIndex((x) => x.DOI === m.DOI) === i).map((m) => ({
     via: 'Crossref', doi: m.DOI.toLowerCase(), title: text(m.title[0]), journal: text(m['container-title']?.[0]) || null, year: m.issued?.['date-parts']?.[0]?.[0] ?? null, url: `https://doi.org/${m.DOI.toLowerCase()}`,

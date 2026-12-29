@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAsk } from '../src/academic/ask.js';
-import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, sayChecked, evidenceLimits } from '../src/academic/search.js';
+import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, sayChecked, evidenceLimits, withCounts, doiFirst } from '../src/academic/search.js';
 import { tieNotices } from '../src/academic/status.js';
 
 test('a request for papers is read into its topic and its limits', () => {
@@ -157,6 +157,17 @@ test('the text under a paper says what it did and found, not its background', ()
   // only background in the abstract: its fullest sentence that stands by itself
   assert.match(pointOf({ title: 't', abstract: 'Smart contracts are programs that run on a blockchain. This risk was illustrated by an attack that moved a large sum of money.' }, [['smart contracts']]), /^Smart contracts are programs/);
   assert.equal(pointOf({ title: 't', abstract: '' }, g), '');
+});
+
+test('a paper PubMed alone returned gets its real citation count, and never a made-up nought', async () => {
+  const [p] = merge([[{ title: 'A paper', doi: '10.1/a', cites: 0, via: 'PubMed' }]]);
+  assert.equal(p.cites, null);
+  await withCounts([p], async () => new Map());
+  assert.equal(p.cites, null);
+  await withCounts([p], async () => new Map([['10.1/a', { cites: 356, journal: 'J' }]]));
+  assert.equal(p.cites, 356);
+  assert.deepEqual(doiFirst([{ doi: null }, { doi: 'x' }], 'Papers with valid DOIs').map((x) => x.doi), ['x', null]);
+  assert.match(sayChecked([{ read: ['PubMed', 'Crossref'], status: 'expression of concern' }]), /one is under an expression of concern/);
 });
 
 test('a list of papers has each one\'s notices tied to it, and an unread source is never called clean', () => {

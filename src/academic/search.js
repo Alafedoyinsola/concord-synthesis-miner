@@ -5,7 +5,7 @@ import { answerStatus, noticesOn, statusAsked } from './status.js';
 import { cached, clip, getJson, getText, InputError, UpstreamError } from '../http.js';
 import { chat, llmEnabled } from '../llm.js';
 import { stem, words } from '../question.js';
-import { arxiv, crossref, parseArxiv, parsePubMed, pubMed } from '../sources/papers.js';
+import { arxiv, crossref, parseArxiv, parsePubMed, publicationDetails, pubMed } from '../sources/papers.js';
 import { sentences } from '../synthesis.js';
 import { keyWords, readAsk } from './ask.js';
 import { introducedAsked, rankIntroduced, sayIntroduced } from './introduced.js';
@@ -107,6 +107,21 @@ export function allowed(p, ask) {
   return !ask.kind || KIND[ask.kind](p);
 }
 
+// PubMed and arXiv keep no citation counts: what they lack is not a count of nought
+const COUNTS = new Set(['OpenAlex', 'Crossref', 'Europe PMC']);
+
+/** Counts from OpenAlex for the papers only other databases returned; still unknown when it cannot say. */
+export async function withCounts(papers, look = publicationDetails) {
+  const lacking = papers.filter((p) => p.cites == null && p.doi).slice(0, 40);
+  if (!lacking.length) return papers;
+  const got = await look(lacking.map((p) => p.doi)).catch((e) => { console.error(`counts failed: ${e.message}`); return new Map(); });
+  for (const p of lacking) { const d = got.get(p.doi); if (d) { p.cites = d.cites; p.journal ??= d.journal; } }
+  return papers;
+}
+
+/** When DOIs are asked for, papers that have one come first, and the rest only fill a gap. */
+export const doiFirst = (papers, question) => (/\bDOIs?\b/i.test(question) ? [...papers.filter((p) => p.doi || p.known), ...papers.filter((p) => !p.doi && !p.known)] : papers);
+
 /** One entry per paper: the same DOI, or the same title, from two databases is one paper with the fuller record. */
 export function merge(lists) {
   const out = [];
@@ -114,7 +129,7 @@ export function merge(lists) {
   for (const list of lists) list.forEach((p, i) => {
     const keys = [p.doi && `d:${p.doi}`, `t:${squash(p.title)}`].filter(Boolean);
     const old = keys.map((k) => at.get(k)).find(Boolean);
-    if (!old) { const n = { ...p, places: [i], vias: [p.via] }; out.push(n); keys.forEach((k) => at.set(k, n)); return; }
+    if (!old) { const n = { ...p, cites: COUNTS.has(p.via) ? p.cites ?? null : null, places: [i], vias: [p.via] }; out.push(n); keys.forEach((k) => at.set(k, n)); return; }
     old.places.push(i); if (!old.vias.includes(p.via)) old.vias.push(p.via);
     // a journal's version stands before its preprint
     if (isPreprint(old) && !isPreprint(p)) Object.assign(old, { journal: p.journal, doi: p.doi ?? old.doi, url: p.url, year: p.year ?? old.year, type: p.type, repository: false, via: p.via });
@@ -260,7 +275,7 @@ export async function find(ask) {
   const titled = words(ask.topic).length > 2 && (ask.title || long || ask.single || squash(ask.topic) === squash(ask.question));
   const all = merge(lists).map((x) => (titled && sameTitle(x.title, ask.topic) ? { ...x, exact: true, known: true } : x));
   const total = topic || ask.author ? lists[0].total ?? null : null;
-  const may = all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted));
+  const may = await withCounts(all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted)));
   // without the model's wordings only single words are matched, so a pair of them must stand together
   const fit = topic && !g?.wordings.length ? withPair(may, topic) : may;
   // several facts of the record already agree, so the words of the subject only rank these
@@ -315,15 +330,16 @@ const upTo = (n) => (n === 1 ? 'one' : String(n));
 export function sayChecked(states, dropped = []) {
   const both = states.filter((s) => s.read.length === 2).length, single = states.filter((s) => s.read.length === 1).length, none = states.length - both - single;
   const where = [both && `${both === states.length ? 'every paper' : upTo(both)} in both PubMed and Crossref`, single && `${single === states.length ? 'every paper' : upTo(single)} in only one of the two (${[...new Set(states.filter((s) => s.read.length === 1).flatMap((s) => s.read))].join(' or ')})`, none && `${none === states.length ? 'none could be read' : `${upTo(none)} in neither`}`].filter(Boolean).join(', ');
-  const bad = states.filter((s) => s.status === 'retraction').length;
-  return ` Retraction status was checked by DOI on ${new Date().toISOString().slice(0, 10)}: ${where}${none === states.length ? '' : `; ${bad ? `${upTo(bad)} carr${bad === 1 ? 'ies' : 'y'} a retraction notice` : 'none of those read carries a retraction notice'}`}. A notice not yet registered would not show.${dropped.length ? ` Left out because retracted: ${dropped.map((p) => `"${p.title}" (${p.doi})`).join('; ')}.` : ''}`;
+  const bad = states.filter((s) => s.status === 'retraction').length, doubt = states.filter((s) => s.status === 'expression of concern').length, fixed = states.filter((s) => s.status === 'correction').length;
+  const other = [doubt && `${upTo(doubt)} ${doubt === 1 ? 'is' : 'are'} under an expression of concern and should be used with caution`, fixed && `${upTo(fixed)} ${fixed === 1 ? 'has' : 'have'} a published correction`].filter(Boolean).join('; ');
+  return ` Retraction status was checked by DOI on ${new Date().toISOString().slice(0, 10)}: ${where}${none === states.length ? '' : `; ${bad ? `${upTo(bad)} carr${bad === 1 ? 'ies' : 'y'} a retraction notice` : 'none of those read carries a retraction notice'}${other ? `; ${other}` : ''}`}. A notice not yet registered would not show.${dropped.length ? ` Left out because retracted: ${dropped.map((p) => `"${p.title}" (${p.doi})`).join('; ')}.` : ''}`;
 }
 
 /** The limits of a list of papers as evidence, from their records alone. */
 export function evidenceLimits(papers) {
   const reviews = papers.filter((p) => p.type === 'review' || /\b(?:review|meta-analysis)\b/i.test(p.title)).length;
   const bare = papers.filter((p) => !p.abstract).length, newest = papers.filter((p) => p.year >= new Date().getFullYear() - 1).length;
-  return ` Evidence limits: ${[reviews ? `${upTo(reviews)} of the ${papers.length} ${reviews === 1 ? 'is a review' : 'are reviews'}, which restate other studies rather than add independent data` : null,
+  return ` Evidence limits: ${[reviews ? `${upTo(reviews)} of the ${papers.length} ${reviews === 1 ? 'is a review, which restates' : 'are reviews, which restate'} other studies rather than adding independent data` : null,
     `only abstracts were read, not full texts, so study quality and risk of bias were not assessed${bare ? `, and ${upTo(bare)} had no abstract to read` : ''}`,
     newest ? `${upTo(newest)} appeared in the last two years, so ${newest === 1 ? 'its citation count says' : 'their citation counts say'} little yet` : null, 'this is a ranked selection, not a systematic search'].filter(Boolean).join('; ')}.`;
 }
@@ -398,7 +414,8 @@ export async function academicSearch(input) {
     const r = await answerIntroduced(intro).catch((err) => { console.error('introduced lookup failed:', err.message); return null; });
     if (r) { console.log(JSON.stringify({ as: clip(question, 1000), topic: `introduced: ${r.brief}`, sources: r.source_count, of: r.total_matches, ms: Date.now() - t0 })); return r; }
   }
-  const { papers, read, failed, groups, exact, total: indexed } = await find(ask);
+  const { papers: found, read, failed, groups, exact, total: indexed } = await find(ask);
+  const papers = doiFirst(found, question);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;
   let top = papers.slice(0, wanted), states = null, dropped = [];
   if (/\bretract/i.test(question) && top.length) {
