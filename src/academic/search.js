@@ -8,6 +8,7 @@ import { stem, words } from '../question.js';
 import { arxiv, crossref, parseArxiv, parsePubMed, pubMed } from '../sources/papers.js';
 import { sentences } from '../synthesis.js';
 import { keyWords, readAsk } from './ask.js';
+import { introducedAsked, rankIntroduced, sayIntroduced } from './introduced.js';
 
 const KEY = process.env.OPENALEX_API_KEY?.trim() || null;
 const OA = 'https://api.openalex.org';
@@ -287,6 +288,37 @@ export function limitsText(ask) {
     ask.peerReviewed && 'preprints left out', ask.open && 'open access'].filter(Boolean).join(', ');
 }
 
+/** A paper told by its people and year: the answer, or null when the index holds none that fits. */
+async function answerIntroduced(ask) {
+  const people = ask.people.map((n) => `raw_author_name.search:${encodeURIComponent(surname(n))}`);
+  const [found, later, guess] = await Promise.all([
+    openAlex({ filters: [...people, `publication_year:${ask.year - 1}-${ask.year + 1}`], sort: 'cited_by_count:desc', size: 25 }),
+    // the journal version, often the only one with an abstract
+    ask.people.length > 1 ? openAlex({ filters: [...people, `publication_year:${ask.year}-${ask.year + 6}`], sort: 'cited_by_count:desc', size: 15 }).catch(() => []) : [],
+    plan({ question: ask.question, topic: ask.question }),
+  ]);
+  let ranked = rankIntroduced(merge([found]), ask, guess?.titles ?? []);
+  // the index may hold a conference paper only as its later journal version
+  const moved = !ranked.length && ask.people.length > 1;
+  if (moved) ranked = rankIntroduced(merge([later]), ask, guess?.titles ?? [], 6);
+  if (!ranked.length) return null;
+  const [main] = ranked;
+  const key = keyWords(main.title);
+  const kin = (p) => key.length && key.filter((w) => words(p.title).map(stem).includes(stem(w))).length / key.length >= 0.75;
+  const near = merge([later, ranked]).filter((p) => squash(p.title) !== squash(main.title) && kin(p) && ask.people.every((n) => (p.authors ?? []).some((a) => surname(a) === surname(n)))).sort((a, b) => Number(Boolean(b.abstract)) - Number(Boolean(a.abstract)) || (b.cites ?? 0) - (a.cites ?? 0));
+  const top = [main, ...near.slice(0, 2)];
+  const said = await sayIntroduced(ask, top);
+  const who = ask.people.map(surname).map((n) => n[0].toUpperCase() + n.slice(1)).join(', ').replace(/, (?=[^,]*$)/, ' and ');
+  const venue = ask.venue ? `${ask.venue} ${ask.year}` : null;
+  const line = (p, i) => `[${i + 1}] "${p.title}" ${names(p.authors)} (${p.year}). ${[p.journal, count(p)].filter(Boolean).join('; ')}${p.journal || count(p) ? '. ' : ''}${link(p)}${!said && p.abstract ? `\n${pointOf(p)}` : ''}`;
+  return {
+    answer: `${said?.text ?? `The paper is most likely "${main.title}" by ${names(main.authors)} (${main.year}).`}\n\nFound by its authors (${who}) and year${moved ? ` (OpenAlex lists no ${ask.year} record by them; this is the version it dates ${main.year})` : ''}${top.length > 1 ? '; related later or companion work follows it' : ''}:\n${top.map(line).join('\n')}\n\nRecords read live from OpenAlex${venue ? `${new RegExp(`\\b${ask.venue}\\b|Operating Systems Design`, 'i').test(main.journal ?? '') ? '' : `, whose record does not name the venue; ${venue} is as the question gives it`}` : ''}.${said ? ` Summary written by ${said.by} from these records, each sentence checked to cite one that holds its figures.` : ''} Citation counts are from OpenAlex.`,
+    source_count: top.length, sources: top.map(link), brief: `It is "${clip(main.title, 48)}" (${clip(surnameOf(main), 16)}, ${main.year}).`,
+    paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: ranked.length,
+    papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),
+  };
+}
+
 export async function academicSearch(input) {
   const question = String(input.question ?? input.query ?? '').trim();
   if (!question) throw new InputError('question is required');
@@ -320,6 +352,11 @@ export async function academicSearch(input) {
   if (wants) {
     const r = await answerRecord(wants).catch((err) => { console.error('record lookup failed:', err.message); return null; });
     if (r) { console.log(JSON.stringify({ as: clip(question, 1000), topic: `record: ${r.brief}`, sources: r.source_count, of: 1, ms: Date.now() - t0 })); return r; }
+  }
+  const intro = ask.doi || ask.pmid || ask.arxiv || ask.title ? null : introducedAsked(question);
+  if (intro) {
+    const r = await answerIntroduced(intro).catch((err) => { console.error('introduced lookup failed:', err.message); return null; });
+    if (r) { console.log(JSON.stringify({ as: clip(question, 1000), topic: `introduced: ${r.brief}`, sources: r.source_count, of: r.total_matches, ms: Date.now() - t0 })); return r; }
   }
   const { papers, read, failed, groups, exact, total: indexed } = await find(ask);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;

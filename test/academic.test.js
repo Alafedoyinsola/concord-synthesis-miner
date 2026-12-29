@@ -214,3 +214,20 @@ test('a status answer also gives the authors, venue and date of the paper, and e
   assert.doesNotMatch(sayStatus({ ...gather([{ ...pm, notices: [] }, { ...cr, notices: [] }], asked), failed: [] }).text, /holds no record/);
   assert.equal(names(['a', 'b', 'c'], 2), 'a, b and 1 more');
 });
+
+test('a paper told by its people, venue and year is looked up by those, not by a subject', async () => {
+  const { introducedAsked, rankIntroduced } = await import('../src/academic/introduced.js');
+  const a = introducedAsked('What did Castro and Liskov introduce at OSDI 1999?');
+  assert.deepEqual([a.people, a.year, a.venue, a.words], [['Castro', 'Liskov'], 1999, 'OSDI', []]);
+  assert.deepEqual(introducedAsked('Which algorithm did Rivest, Shamir and Adleman publish in 1978?').people, ['Rivest', 'Shamir', 'Adleman']);
+  assert.deepEqual(introducedAsked('What was proposed by Diffie and Hellman in 1976?').people, ['Diffie', 'Hellman']);
+  for (const q of ['What did studies published in 2020 show about vitamin D?', 'What did Geoffrey Hinton publish in 2012?', 'What did Castro and Liskov introduce?']) assert.equal(introducedAsked(q), null, q);
+  const p = (title, year, cites, authors) => ({ title, year, cites, authors, abstract: '' });
+  const both = ['Miguel Castro', 'Barbara H. Liskov'];
+  const got = rankIntroduced([p('Weak Consistency', 1999, 9000, ['Atul Adya', 'Barbara H. Liskov']), p('A Correctness Proof', 1999, 63, both), p('Practical Byzantine fault tolerance', 1999, 6061, both), p('Proactive recovery', 2002, 9999, both)], a);
+  assert.deepEqual(got.map((x) => x.title), ['Practical Byzantine fault tolerance', 'A Correctness Proof']);
+  // one surname and a year fit many people
+  const one = introducedAsked('What did Shor introduce in 1994?');
+  assert.equal(rankIntroduced([p('Sutures in surgery', 1994, 500, ['A. Shor'])], one).length, 0);
+  assert.equal(rankIntroduced([p('Algorithms for quantum computation', 1994, 500, ['Peter W. Shor'])], one, ['Algorithms for Quantum Computation']).length, 1);
+});

@@ -13,7 +13,7 @@ export const pmidIn = (q) => q.match(/\bPMID:?\s*(\d{4,9})\b/i)?.[1] ?? q.match(
 export const arxivIn = (q) => q.match(/\barxiv(?:\.org\/(?:abs|pdf)\/|:|\s+(?:id\s+|preprint\s+)?)\s*(\d{4}\.\d{4,5})(?:v\d+)?/i)?.[1] ?? null;
 
 // conferences, whose name and year say where a paper appeared and not what it is about
-const VENUE = '(?:EMNLP|ACL|NAACL|EACL|COLING|NeurIPS|NIPS|ICML|ICLR|CVPR|ICCV|ECCV|AAAI|IJCAI|KDD|SIGIR|SIGCOMM|SIGMOD|SIGGRAPH|VLDB|ICRA|IROS|INTERSPEECH|Interspeech|ICASSP|CoRL|AISTATS|WACV|MICCAI|CIKM|WSDM|RecSys|OSDI|SOSP|NDSS)';
+export const VENUE = '(?:EMNLP|ACL|NAACL|EACL|COLING|NeurIPS|NIPS|ICML|ICLR|CVPR|ICCV|ECCV|AAAI|IJCAI|KDD|SIGIR|SIGCOMM|SIGMOD|SIGGRAPH|VLDB|ICRA|IROS|INTERSPEECH|Interspeech|ICASSP|CoRL|AISTATS|WACV|MICCAI|CIKM|WSDM|RecSys|OSDI|SOSP|NSDI|NDSS|EuroSys|USENIX(?: (?:ATC|Security))?|PODC|STOC|FOCS|SODA|CRYPTO|EUROCRYPT|ASIACRYPT|PLDI|POPL|OOPSLA|ISCA|ASPLOS|HPCA|PODS|ICDE|ICSE|INFOCOM|UIST)';
 
 /** The publication years asked for. */
 export function years(asked, now = new Date().getFullYear()) {
