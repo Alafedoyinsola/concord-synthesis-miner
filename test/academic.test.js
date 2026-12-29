@@ -199,6 +199,8 @@ test('a question on whether a paper was retracted is answered from the notices t
   assert.equal(statusAsked(`What is the publication status of "${T}" (2025): unchanged, corrected or retracted?`).title, T);
   assert.equal(statusAsked('Is 10.1056/NEJMoa1200303 retracted?')?.doi, '10.1056/nejmoa1200303');
   assert.equal(statusAsked('Find papers about retracted studies in oncology'), null);
+  assert.equal(statusAsked('Search peer-reviewed literature published since 2022 on "gut microbiome immune checkpoint inhibitor response": provide titles, DOIs and retraction status.'), null);
+  assert.ok(statusAsked(`Has the paper "${T}" been retracted?`));
   assert.equal(statusAsked(`Find "${T}" and give the DOI`), null);
   const asked = { title: T, doi: null, pmid: null };
   const twin = { via: 'PubMed', pmid: '1', doi: '10.1/a', title: `${T}.`, journal: 'J', year: 2025, url: 'https://pubmed.ncbi.nlm.nih.gov/1/', notices: [] };

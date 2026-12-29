@@ -18,6 +18,8 @@ export function statusAsked(question) {
   const doi = doiIn(question), pmid = pmidIn(question);
   const title = quotedTitle(question);
   if (!doi && !pmid && !title) return null;
+  // literature on "X" names a subject in quotes, not a paper
+  if (!doi && !pmid && /\b(?:literature|papers|articles|studies|publications|research|works)\b[^"“”.?]{0,60}\b(?:on|about|regarding|concerning|covering|for|into)\s+["“]/i.test(question)) return null;
   const q = [title, doi].filter(Boolean).reduce((s, x) => { const i = s.toLowerCase().indexOf(x.toLowerCase()); return i < 0 ? s : `${s.slice(0, i)} it ${s.slice(i + x.length)}`; }, question);
   const asks = /\b(?:publication|retraction|editorial|current|correction|integrity) status\b|\bstatus of\b[^?]*\b(?:retract|correct|withdraw)|\b(?:has|have|had|was|were|is|are|been|unchanged|whether|if|or|still)\b[^.?]{0,60}\b(?:retracted|corrected|withdrawn)\b|\bexpressions? of concern\b/i.test(q);
   // asking for the notice itself is another request

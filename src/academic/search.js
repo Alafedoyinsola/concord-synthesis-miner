@@ -307,7 +307,7 @@ async function openCitations(doi) {
 }
 const surnameOf = (p) => (p.authors?.[0] ? p.authors[0].split(' ').at(-1) : 'no author');
 const link = (p) => (p.doi ? `https://doi.org/${p.doi}` : p.pmid ? `https://pubmed.ncbi.nlm.nih.gov/${p.pmid}/` : p.url);
-const count = (p) => (p.cites === null || p.cites === undefined ? null : `cited ${p.cites.toLocaleString('en-US')} times`);
+const count = (p) => (p.cites === null || p.cites === undefined ? null : `cited ${p.cites.toLocaleString('en-US')} time${p.cites === 1 ? '' : 's'}`);
 
 // what the paper itself did ("we present", "this review"), and what came of it
 const DID = /\b(?:we|our|this|the present|the current|here,? (?:we|a))\b[^.]{0,60}\b(?:present|propos|introduc|develop|describ|review|survey|investigat|examin|analy[sz]|compar|evaluat|outlin|summari[sz]|provid|cover|show|demonstrat|report|assess|quantif|employ|recruit|focus|stud(?:y|ied)|measur|formali[sz]|implement|design|explor|discuss|aim)\w*|\b(?:paper|review|article|survey|study)\b[^.]{0,40}\b(?:presents?|proposes?|introduces?|reviews?|surveys?|describes?|covers?|provides?|investigate[sd]?)\b|\bin this (?:paper|work|study|article|review|survey)\b|\b(?:is|are|was|were|have been|has been) (?:proposed|presented|introduced|reviewed|investigated|developed|measured|analy[sz]ed)\b/i;
