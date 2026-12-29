@@ -4,7 +4,7 @@
 // quotes the studies' own conclusions instead.
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
-import { forAgainst, listedAspects, readQuestion, spellings, topicOnly, withoutAspects, withoutTask, withQuantity } from './question.js';
+import { forAgainst, listedAspects, readQuestion, spellings, topicOnly, treatmentFamily, withoutAspects, withoutTask, withQuantity } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { ownUnits } from './units.js';
@@ -246,6 +246,8 @@ async function plan(ask) {
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 850, light: true });
     const all = withoutTwins(splitMeasure(ask.question, inWords(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length)))).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
+    const family = treatmentFamily(ask.question, all);
+    if (family) return { ...ask, family: true, aspects: family.kinds, known: planPapers(out), concepts: [family.condition], terms: [family.condition[0]] };
     const listed = listedAspects(ask.question);
     const main = withoutTask(withoutAspects(ask.question, all));
     const c = listed.length || forAgainst(ask.question) ? topicOnly(ask.question, main, listed.length > 0) : main;

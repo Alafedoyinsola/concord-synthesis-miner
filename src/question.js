@@ -64,6 +64,19 @@ export function yearLimits(q, now = new Date().getFullYear()) {
 }
 
 /** The aspects a question lists to consider ("considering cost, safety and noise"), one group each. */
+// "non-drug therapies" is a family of treatments: a search on the phrase finds one or two of them
+const NON_DRUG = /\b(?:non-?\s?drug|drug-free|non-?\s?pharmac\w+|without (?:drugs|medication|medicines?))\b/i;
+const NON_DRUG_KINDS = [['exercise', 'physical activity', 'exercise therapy'], ['cognitive behavioral therapy', 'cognitive behavioural therapy', 'cognitive-behavioral', 'cognitive behavioural', 'psychological therapies', 'psychological interventions'], ['mindfulness', 'meditation'], ['acupuncture'], ['spinal manipulation', 'manipulative therapy', 'manual therapy', 'massage']];
+/** The condition and the kinds of treatment to read about, for a question on non-drug treatment as a whole; else null. */
+export function treatmentFamily(question, groups) {
+  if (!NON_DRUG.test(question) || !/\b(?:therap\w*|treatments?|interventions?|approach\w*|management|options|care)\b/i.test(question)) return null;
+  const q = String(question).toLowerCase();
+  // one kind named in the question is what it is about
+  if (NON_DRUG_KINDS.some((g) => g.some((t) => q.includes(t)))) return null;
+  const condition = groups.find((g) => q.includes(g[0]) && !NON_DRUG.test(g[0]) && !/\b(?:therap\w*|treatments?|interventions?|relief|improvement|function|management|quality of life|outcomes?|reduction)\b/i.test(g[0]));
+  return condition ? { condition, kinds: NON_DRUG_KINDS } : null;
+}
+
 export function listedAspects(question) {
   const m = String(question).match(/\b(?:considering|taking into account|in terms of|with (?:regard|respect|attention) to|covering|addressing)\s+([^.?;:]+)/i);
   if (!m) {

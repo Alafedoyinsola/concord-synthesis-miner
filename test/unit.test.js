@@ -835,3 +835,12 @@ test('a much-cited meta-analysis outside life science is read first', async () =
   assert.equal(withReviews(base, [mk('Social media and sleep: a meta-analysis', 900, 'systematic review or meta-analysis', { abstract: 'Sleep was worse. '.repeat(20) })], ask), base);
   assert.equal(withReviews(base, [{ ...meta, cites: 1 }], ask), base);
 });
+
+test('non-drug treatment as a whole is read kind by kind', async () => {
+  const { treatmentFamily } = await import('../src/question.js');
+  const groups = [['non-drug therapies', 'nonpharmacological'], ['chronic pain'], ['pain relief']];
+  const f = treatmentFamily('Across the studies below, do non-drug therapies help chronic pain?', groups);
+  assert.equal(f.condition[0], 'chronic pain'); assert.ok(f.kinds.length >= 5);
+  assert.equal(treatmentFamily('Does acupuncture, a non-drug therapy, help chronic pain?', groups), null);
+  assert.equal(treatmentFamily('Do opioids help chronic pain?', groups), null);
+});

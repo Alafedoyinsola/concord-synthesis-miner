@@ -362,7 +362,7 @@ export async function retrieve(asked) {
   }
   if (ask.aspects?.length) {
     // by relevance, and the papers the field itself cites most, which a relevance search can miss
-    const more = await Promise.all(ask.aspects.flatMap((g) => [false, true].map((cited) => get('OpenAlex', () => (cited ? openAlex([aspectWords(g)[1] ?? g[0]], from, { cited, titled: concepts[0].slice(0, 3) }) : openAlex([terms[0], g[0]], from))))));
+    const more = await Promise.all(ask.family ? ask.aspects.map((g) => get('Europe PMC', () => europePmc(`${field([concepts[0], g], 'TITLE')} AND ${REVIEWS}${epYears}`, 12, { cited: true }))) : ask.aspects.flatMap((g) => [false, true].map((cited) => get('OpenAlex', () => (cited ? openAlex([aspectWords(g)[1] ?? g[0]], from, { cited, titled: concepts[0].slice(0, 3) }) : openAlex([terms[0], g[0]], from))))));
     const chosen = byAspect([...pool, ...more.flat()], ask);
     if (chosen.length >= 4) best = chosen;
   }
