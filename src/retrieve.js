@@ -280,6 +280,23 @@ export function withLandmarks(papers, found, ask) {
   return [...rest.slice(0, 2), ...good, ...rest.slice(2)];
 }
 
+/**
+ * The most cited reviews of the very relation asked about, read first. PubMed and Europe PMC are asked
+ * for reviews, but hold few outside life science, and there the search by relevance alone can miss them.
+ */
+export function withReviews(papers, found, ask) {
+  const isReview = (p) => p.kind === 'systematic review or meta-analysis';
+  const onIt = (p) => coverage(ask.concepts.slice(0, 1), p.title) === 1 && coverage(ask.concepts, `${p.title} ${p.abstract}`) === 1;
+  const have = papers.slice(0, 5).filter((p) => isReview(p) && onIt(p)).length;
+  if (have >= 2) return papers;
+  const now = new Date().getFullYear();
+  const rate = (p) => p.cites / Math.max(2, now - (p.year ?? now - 15) + 1);
+  // "use and participation" names the outcome "political participation" as well as a title can
+  const named = (p) => { const bag = new Set(words(p.title).map(stem)); return ask.concepts.slice(1).every((g) => g.some((t) => bag.has(stem(words(t).at(-1) ?? '')))) ? 1 : 0; };
+  const good = rank(found, ask).filter((p) => isReview(p) && onIt(p) && p.cites >= 10 && !papers.slice(0, 5).some((x) => sameName(x.title, p.title))).sort((a, b) => named(b) - named(a) || rate(b) - rate(a)).slice(0, 2 - have);
+  return good.length ? [...good, ...papers.filter((p) => !good.some((g) => (g.doi && g.doi === p.doi) || sameName(g.title, p.title)))] : papers;
+}
+
 const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), ms); })]).finally(() => clearTimeout(t)); };
 
 export async function retrieve(asked) {
@@ -315,9 +332,12 @@ export async function retrieve(asked) {
   ])).flat();
   let best = rank(pool, ask);
   let landmarks = [];
+  let reviews = [];
   // few well-matched reviews usually means the subject is outside life science
   if (economyQuestion(ask.question) || best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     // papers the plan remembers by title count only when the index really holds them
+    const anyOf = (g) => `(${g.slice(0, 4).map((t) => `"${t.replace(/["()]/g, ' ')}"`).join(' OR ')})`;
+    const pooled = concepts.length <= 3 ? get('OpenAlex', () => openAlex([(concepts.length > 1 ? concepts.slice(1) : concepts).map(anyOf).join(' AND ')], from, { cited: true, reviews: true, titled: concepts[0].slice(0, 4) })) : Promise.resolve([]);
     const known = Promise.all((ask.known ?? []).map((t) => get('OpenAlex', async () => (await openAlex([t], null, { titled: [t], cited: true })).find((p) => sameName(p.title, t)))));
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
       ...(ask.leading || economyQuestion(ask.question) ? [get('OpenAlex', () => openAlex(terms, from, { cited: true }))] : []),
@@ -330,6 +350,7 @@ export async function retrieve(asked) {
     pool.push(...wide.flat());
     best = rank(pool, ask);
     landmarks = (await known).flat().filter(Boolean);
+    reviews = await pooled;
     // still thin: search again on the two most specific concepts only, and rank on those
     if (best.length < 3 && concepts.length > 2) {
       const two = terms.slice(0, 2);
@@ -363,6 +384,7 @@ export async function retrieve(asked) {
   best = varied(best, ask);
   if (!ask.aspects?.length && best.length) best = everyPart(best, pool, ask);
   if (landmarks.length) best = withLandmarks(best, landmarks, ask);
+  if (reviews.length) best = withReviews(best, reviews, ask);
   // the trials and reviews the question names come first, whatever their age
   const named = await byName;
   if (named.length) best = [...named.map((p) => ({ ...p, named: true })), ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];

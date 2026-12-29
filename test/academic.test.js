@@ -231,3 +231,10 @@ test('a paper told by its people, venue and year is looked up by those, not by a
   assert.equal(rankIntroduced([p('Sutures in surgery', 1994, 500, ['A. Shor'])], one).length, 0);
   assert.equal(rankIntroduced([p('Algorithms for quantum computation', 1994, 500, ['Peter W. Shor'])], one, ['Algorithms for Quantum Computation']).length, 1);
 });
+
+test('a line announcing the task is no part of the topic', async () => {
+  const { readAsk } = await import('../src/academic/ask.js');
+  const a = readAsk('Electrochemistry bibliography check: cite a peer-reviewed 2023-2025 study on low-iridium PEM water electrolysis catalysts with exact DOI, full title, lead authors, year, and journal.');
+  assert.equal(a.topic, 'low-iridium PEM water electrolysis catalysts');
+  assert.deepEqual([a.from, a.to], [2023, 2025]);
+});

@@ -824,3 +824,14 @@ test('one thing planned twice, once with a loose adjective, is one concept', asy
   const kept = [['breast cancer screening'], ['breast cancer'], ['childhood obesity'], ['obesity'], ['metabolic syndrome']];
   assert.deepEqual(withoutTwins(kept), kept);
 });
+
+test('a much-cited meta-analysis outside life science is read first', async () => {
+  const { withReviews } = await import('../src/retrieve.js');
+  const mk = (title, cites, kind, over = {}) => ({ title, cites, kind, year: 2015, url: title, doi: null, abstract: 'Social media use and political participation were studied. '.repeat(6), ...over });
+  const ask = { concepts: [['social media'], ['political engagement', 'political participation']], question: 'How does social media influence political engagement?' };
+  const base = [mk('Social media and political engagement in Chile', 40, 'study'), mk('Social media and political participation in Jordan', 30, 'study')];
+  const meta = mk('Social media use and participation: a meta-analysis of current research', 2061, 'systematic review or meta-analysis');
+  assert.equal(withReviews(base, [meta], ask)[0].title, meta.title);
+  assert.equal(withReviews(base, [mk('Social media and sleep: a meta-analysis', 900, 'systematic review or meta-analysis', { abstract: 'Sleep was worse. '.repeat(20) })], ask), base);
+  assert.equal(withReviews(base, [{ ...meta, cites: 1 }], ask), base);
+});

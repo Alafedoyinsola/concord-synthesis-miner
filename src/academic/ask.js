@@ -148,7 +148,9 @@ export function readAsk(question, now = new Date().getFullYear()) {
   const author = authorIn(q), journal = journalIn(q);
   const coauthors = coauthorsIn(q, author);
   const title = quotedTitle(q);
-  const topic = title ?? topicOf(q, { author, journal, coauthors });
+  // "Electrochemistry bibliography check: cite ..." announces the task
+  const bare = q.replace(/^(?:[\w-]+\s+){0,4}(?:bibliography|citation|reference|literature|source)s?\s+(?:check|request|task|query|lookup|search|verification)\s*:\s*(?=\S+\s+\S)/i, '');
+  const topic = title ?? topicOf(bare, { author, journal, coauthors });
   const span = years(q, now);
   const n = q.match(new RegExp(`\\b(?:top|find|list|give(?: me)?|show(?: me)?|name|cite|least|to|recommend|suggest|the|provide|return|identify|need|want|for)?\\s*${N}\\s+(?:(?!years?|months?|decades?)[\\w-]+\\s+){0,5}?${PAPER}\\b`, 'i'));
   // an author with the journal or the one year points at one paper
