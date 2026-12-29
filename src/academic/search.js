@@ -26,8 +26,8 @@ const work = (a) => ({
 });
 
 /** OpenAlex works for a query, limited as asked on their side. */
-async function openAlex({ query = null, title = null, filters = [], sort = null, size = 25 }) {
-  const f = [...filters, ...(title ? [`title.search:${encodeURIComponent(title.replace(/[,|:"]/g, ' '))}`] : [])];
+async function openAlex({ query = null, title = null, both = null, filters = [], sort = null, size = 25 }) {
+  const f = [...filters, ...(title ? [`title.search:${encodeURIComponent(title.replace(/[,|:"]/g, ' '))}`] : []), ...(both ? [`title_and_abstract.search:${encodeURIComponent(both.replace(/[,|:"]/g, ' '))}`] : [])];
   const url = `${OA}/works?per-page=${size}&select=${FIELDS}${query ? `&search=${encodeURIComponent(query.replace(/["|]/g, ' '))}` : ''}${f.length ? `&filter=${f.join(',')}` : ''}${sort ? `&sort=${sort}` : ''}`;
   return cached(`ac|${url}`, 12 * 3600_000, async () => {
     const r = await getJson('OpenAlex', url + withKey, { timeoutMs: 12000, slowOnce: true });
@@ -152,6 +152,15 @@ export function withPair(papers, topic) {
   return on.length ? on : papers;
 }
 
+/** How many of the subject's neighbouring words stay together in a text: "base editing" is not "gene editing". */
+export function together(topic, s) {
+  const root = (x) => ` ${words(x).flatMap((w) => w.split('-')).map((w) => stem(w).replace(/(?<=..[a-z])(?:ing|ors?|ers?|ed)$/, '')).join(' ')} `;
+  const ws = words(topic), pairs = ws.slice(1).map((w, i) => [ws[i], w]).filter((p) => keyWords(p.join(' ')).length === 2).map((p) => root(p.join(' ')));
+  if (!pairs.length) return 0;
+  const t = root(s);
+  return pairs.filter((p) => t.includes(p)).length / pairs.length;
+}
+
 export function order(papers, ask, groups, now = new Date().getFullYear()) {
   // a title with every word of the subject is on the subject, whatever wordings a model added
   const own = groups.length ? keyWords(ask.topic ?? '').map((w) => [w]) : [];
@@ -162,6 +171,7 @@ export function order(papers, ask, groups, now = new Date().getFullYear()) {
     const fame = Math.log10(1 + cites), pace = Math.log10(1 + cites / age);
     const place = p.places.reduce((n, i) => n + 1 / (4 + i), 0);
     let n = inTitle * 3 + inAll * 2.5 + place * 4 + pace * 1.3 - (/^(?:book|book-chapter|report|dissertation|other)$/.test(p.type ?? '') ? 1.5 : 0) - (p.journal ? 0 : 0.8) + (p.abstract ? 0.3 : -1.2) + (p.known ? (ask.first || ask.single ? 6 : 2) : 0);
+    if (own.length > 2) n += together(ask.topic, `${p.title}. ${p.abstract ?? ''}`) * 3 + together(ask.topic, p.title);
     if (ask.first) n += fame * 1.1;
     if (ask.latest && !ask.first) n += Math.max(0, 3 - (now - (p.year ?? 0))) * 0.6;
     if (/\bprotocol\b/i.test(p.title) || isMeetingAbstract(p)) n -= 3;
@@ -248,6 +258,8 @@ export async function find(ask) {
   if (topic && dac.test(topic)) jobs.push(['OpenAlex', () => openAlex({ query: topic.replace(dac, 'direct air capture').replace(/\benergetics\b/i, 'energy') + kindWords, filters: limits })]);
   if (topic) jobs.push(['OpenAlex', () => openAlex({ title: keyWords(topic).slice(0, 6).join(' '), filters: limits, sort: 'cited_by_count:desc' })]);
   // an author with the journal or year is enough to list the few papers it can be; initials are common in old records
+  // the plain search reads full texts, where a popular paper on half the subject comes first
+  if (topic && keyWords(topic).length > 2) jobs.push(['OpenAlex', () => openAlex({ both: keyWords(topic).slice(0, 6).join(' '), filters: limits }).catch(() => [])]);
   if (ask.placed) jobs.push(['OpenAlex', () => openAlex({ filters: limits.map((l) => (l.startsWith('raw_author_name') ? `raw_author_name.search:${encodeURIComponent(surname(ask.author))}` : l)), sort: 'cited_by_count:desc', size: 15 })]);
   // the model's own wording of the subject, when it differs
   jobs.push(['OpenAlex', async () => { const g = await guess; return g?.query && squash(g.query) !== squash(topic) ? openAlex({ query: g.query + kindWords, filters: limits }) : []; }]);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAsk } from '../src/academic/ask.js';
-import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, sayChecked, evidenceLimits, withCounts, doiFirst } from '../src/academic/search.js';
+import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, together, sayChecked, evidenceLimits, withCounts, doiFirst } from '../src/academic/search.js';
 import { tieNotices } from '../src/academic/status.js';
 
 test('a request for papers is read into its topic and its limits', () => {
@@ -163,6 +163,13 @@ test('a title with every word of the subject is not outranked for lacking a word
   const p = (title, cites) => ({ title, cites, year: 2023, abstract: 'x'.repeat(90), journal: 'J', doi: title, places: [3], vias: ['OpenAlex'], type: 'article' });
   const out = order([p('Silicon and perovskite solar cell materials: stability and degradation', 100), p('Stability of perovskite solar cells: issues and prospects', 524)], { topic: 'perovskite solar cell stability', count: 5 }, [['perovskite solar cell'], ['degradation', 'operational lifetime']], 2026);
   assert.match(out[0].title, /^Stability of/);
+});
+
+test('the neighbouring words of a subject count for more when they stay together', () => {
+  const t = 'CRISPR base editing off-target effects';
+  assert.ok(together(t, 'Off-target effects of cytosine base editing with CRISPR') > together(t, 'Off-target effects in CRISPR genome editing at base resolution'));
+  assert.ok(together(t, 'Cas9-independent editing by cytosine base editors') > 0);
+  assert.equal(together('semaglutide', 'Semaglutide in obesity'), 0);
 });
 
 test('a paper PubMed alone returned gets its real citation count, and never a made-up nought', async () => {
