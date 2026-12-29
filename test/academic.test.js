@@ -253,3 +253,12 @@ test('the quote under a paper is its own finding, not an earlier study', async (
   const said = pointOf({ abstract });
   assert.match(said, /LJ-2698 effectively prevented/); assert.match(said, /present study examined/); assert.doesNotMatch(said, /LJ-1888/);
 });
+
+test('scattered words of a subject do not make a paper on it', async () => {
+  const { withPair } = await import('../src/academic/search.js');
+  const a = { title: 'Residual chars as sorbents for flue gas mercury capture', abstract: 'A direct sorbent. Char is cooled in air. Carbon content was high.' };
+  const b = { title: 'Solid sorbents for direct air capture', abstract: '' };
+  assert.deepEqual(withPair([a, b], 'direct air carbon capture sorbent energetics'), [b]);
+  assert.deepEqual(withPair([a], 'direct air carbon capture sorbent energetics'), [a]);
+  assert.deepEqual(withPair([a, b], 'mercury sorbents'), [a, b]);
+});

@@ -126,6 +126,17 @@ export function merge(lists) {
   return out;
 }
 
+/** Papers in which two neighbouring words of the subject also stand together: "capture", "direct" and "air" scattered over an abstract are not direct air capture. */
+export function withPair(papers, topic) {
+  const w = squash(topic).split(' ').filter(Boolean);
+  if (w.length < 4) return papers;
+  const plainWord = /^(?:a|an|the|of|in|on|for|and|or|to|with|by|from|at|as)$/;
+  const pairs = w.slice(1).map((x, i) => [w[i], x]).filter((p) => !p.some((x) => plainWord.test(x) || x.length < 3)).map((p) => ` ${p.join(' ')}`);
+  if (pairs.length < 2) return papers;
+  const on = papers.filter((p) => p.known || p.exact || `${p.title}. ${p.abstract ?? ''}`.split(/[.;:,!?()]+/).some((part) => { const t = ` ${squash(part)}`; return pairs.some((x) => t.includes(x)); }));
+  return on.length ? on : papers;
+}
+
 export function order(papers, ask, groups, now = new Date().getFullYear()) {
   const scored = papers.map((p) => {
     const inTitle = match(groups, p.title), inAll = match(groups, `${p.title} ${p.abstract}`);
@@ -209,11 +220,14 @@ export async function find(ask) {
   const kindWords = ask.kind && ask.kind !== 'preprint' ? (ask.kind === 'randomised trial' ? ' randomized trial' : ask.kind === 'review' ? ' review' : ` ${ask.kind}`) : '';
   const p = (ask.topic.length > 70 && !ask.title) || ask.first || ask.single || ask.cited || !ask.topic ? await guess : null;
   const topic = ask.topic && (ask.title || ask.topic.length <= 70) ? ask.topic : p?.query ?? ask.topic;
+  const dac = /\bdirect air (?:carbon(?: dioxide)?|co2) capture\b/i;
   const jobs = [
     ['OpenAlex', () => openAlex({ query: topic ? topic + kindWords : null, filters: limits, sort: topic ? null : ask.latest ? 'publication_date:desc' : 'cited_by_count:desc',
       // papers with hundreds of authors make an author's list slow to send
       size: ask.author ? 12 : 25 })],
   ];
+  // the field writes "direct air capture"
+  if (topic && dac.test(topic)) jobs.push(['OpenAlex', () => openAlex({ query: topic.replace(dac, 'direct air capture').replace(/\benergetics\b/i, 'energy') + kindWords, filters: limits })]);
   if (topic) jobs.push(['OpenAlex', () => openAlex({ title: keyWords(topic).slice(0, 6).join(' '), filters: limits, sort: 'cited_by_count:desc' })]);
   // an author with the journal or year is enough to list the few papers it can be; initials are common in old records
   if (ask.placed) jobs.push(['OpenAlex', () => openAlex({ filters: limits.map((l) => (l.startsWith('raw_author_name') ? `raw_author_name.search:${encodeURIComponent(surname(ask.author))}` : l)), sort: 'cited_by_count:desc', size: 15 })]);
@@ -246,7 +260,9 @@ export async function find(ask) {
   const titled = words(ask.topic).length > 2 && (ask.title || long || ask.single || squash(ask.topic) === squash(ask.question));
   const all = merge(lists).map((x) => (titled && sameTitle(x.title, ask.topic) ? { ...x, exact: true, known: true } : x));
   const total = topic || ask.author ? lists[0].total ?? null : null;
-  const fit = all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted));
+  const may = all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted));
+  // without the model's wordings only single words are matched, so a pair of them must stand together
+  const fit = topic && !g?.wordings.length ? withPair(may, topic) : may;
   // several facts of the record already agree, so the words of the subject only rank these
   if (ask.placed) for (const x of fit) x.known = true;
   return { papers: order(fit, ask, topic ? groups : []), read, failed, groups, seen: all.length, total, exact: fit.some((x) => x.exact) };
