@@ -374,7 +374,7 @@ const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) =
 
 export async function retrieve(asked) {
   // studies the question names are looked up beside the main search, not after it, and even while that database rests
-  const byName = asked.question ? within(namedPapers(asked.question, asked.concepts), 13000).catch((e) => { console.error(`named sources left out: ${e.message}`); return []; }) : Promise.resolve([]);
+  const byName = asked.question ? within(namedPapers(asked.trials?.length ? `${asked.question} (${asked.trials.map((t) => `${t} trial`).join(', ')})` : asked.question, asked.concepts), 13000).catch((e) => { console.error(`named sources left out: ${e.message}`); return []; }) : Promise.resolve([]);
   const placed = withoutPlace(asked);
   const ask = wantsTrials(placed) && placed.concepts.length > 1 ? { ...placed, concepts: placed.concepts.map((g, i) => (i === 1 ? widerOutcome(g) : g)) } : placed;
   const { terms, concepts, from = null, to = null } = ask;

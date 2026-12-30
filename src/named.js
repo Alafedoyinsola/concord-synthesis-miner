@@ -88,7 +88,7 @@ export const aboutSubject = (p, topic, name = '') => {
 };
 
 /** A trial's chief report is much cited, or new; an analysis of some detail years later is not it. */
-export const chief = (p, name, now = new Date().getFullYear()) => p.cites >= 300 || (p.year >= now - 2 && p.title.toLowerCase().includes(name.toLowerCase()));
+export const chief = (p, name, now = new Date().getFullYear()) => p.cites >= 300 || (p.year >= now - 3 && p.cites >= 100) || (p.year >= now - 2 && p.title.toLowerCase().includes(name.toLowerCase()));
 
 /** The registry entry a trial's name stands for: that very name, the largest trial when several share it. */
 export function trialOf(studies, name) {
@@ -162,7 +162,7 @@ export async function namedPapers(question, concepts) {
     const t = trials[i].toLowerCase();
     // its own report names it in the title or is the most cited paper that names it
     const own = found[i].filter((p) => p.report || usable(p) && (pooled.has(trials[i]) ? /meta/.test(p.kind) || POOLED.test(`${p.title} ${p.abstract}`) : !/review|meta/.test(p.kind)) && onTopic(p) && main(p, trials[i])).map((p) => ({ p, v: (p.title.toLowerCase().includes(t) ? 0.7 : 0) + partsIn(p.title, [...topic, ...concepts.slice(2)]) + Math.log10(1 + p.cites) + (p.kind === 'randomised trial' ? 1 : 0) - (SIDE.test(p.title) ? 3 : 0) })).sort((a, b) => b.v - a.v);
-    out.push(...own.slice(0, trials.length > 1 ? 1 : 2).map((x) => x.p));
+    out.push(...own.slice(0, trials.length > 1 ? 1 : 2).map((x) => ({ ...x.p, trial: trials[i] })));
   }
   // a Cochrane review is updated under new authors: the newest on the topic, and the most cited
   // how much a review is about both parts of the question: in its title, then how often its abstract returns to them

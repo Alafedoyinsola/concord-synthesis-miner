@@ -985,3 +985,20 @@ test('studies given by their numbers are combined by arithmetic', async () => {
   assert.deepEqual(numberedStudies('Combine the evidence: does n=500 or n=600 with d = 0.4 and a cohort with effect 0.3 of 20% matter?').length % 2, 0);
   assert.deepEqual(numberedStudies('Synthesise evidence: A n=100 RR 0.8; B n=200 eff 0.3. Total N?'), []);
 });
+
+test('participants of the main trials are added up from their own abstracts', async () => {
+  const { totalAsked, enrolledIn, sayTotal } = await import('../src/totals.js');
+  const { planTrials } = await import('../src/synthesis.js');
+  const { chief } = await import('../src/named.js');
+  assert.ok(totalAsked('noting the total participant count and effect sizes')); assert.ok(totalAsked('Include summed N and note scope')); assert.ok(!totalAsked('Does aspirin reduce total mortality?'));
+  const coapt = 'Of the 614 patients who were enrolled in the trial, 302 were assigned to the device group and 312 to the control group.';
+  const fr = 'We randomly assigned patients who had severe regurgitation to undergo repair (intervention group; 152 patients) or to receive medical therapy alone (control group; 152 patients).';
+  const re = 'A total of 505 patients underwent randomization: 250 were assigned to the device group and 255 to the control group.';
+  assert.deepEqual([coapt, fr, re, 'we randomly assigned 4744 patients with heart failure', 'We review the field.'].map(enrolledIn), [614, 304, 505, 4744, null]);
+  const p = (trial, abstract) => ({ trial, abstract, kind: 'randomised trial' });
+  const t = sayTotal([p('COAPT', coapt), { kind: 'systematic review or meta-analysis', abstract: 'A total of 1423 patients were included' }, p('MITRA-FR', fr), p('RESHAPE-HF2', re)]);
+  assert.match(t, /COAPT 614 \[1\] \+ MITRA-FR 304 \[3\] \+ RESHAPE-HF2 505 \[4\] = 1,423 participants/); assert.match(t, /Reviews \[2\] are not added/);
+  assert.equal(sayTotal([p('COAPT', coapt)]), '');
+  assert.deepEqual(planTrials('{"concepts":[],"trials":["COAPT","MITRA-FR","the big one","RESHAPE-HF2"]}'), ['COAPT', 'MITRA-FR', 'RESHAPE-HF2']);
+  assert.ok(chief({ title: 'Transcatheter Valve Repair in Heart Failure', year: 2024, cites: 255 }, 'RESHAPE-HF2', 2026));
+});
