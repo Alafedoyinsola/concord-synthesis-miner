@@ -112,7 +112,10 @@ async function fromRegistry(name, topic) {
     .map((x) => ({ pmid: String(x.pmid), title: x.title ?? '', year: x.year, cites: x.citation_count ?? 0, abstract: '' }));
   const best = chiefs(papers.filter((p) => aboutSubject(p, topic, name)), name).sort((a, b) => b.cites - a.cites)[0];
   if (!best) return [];
-  return (await pubMed([`${best.pmid}[uid]`], 1)).filter((p) => p.abstract).map((p) => ({ ...p, cites: best.cites }));
+  // either database will do: the first that has the abstract, so an outage of one does not lose the trial
+  const read = async (get) => { const got = (await get).filter((p) => p.abstract); if (!got.length) throw new Error('no abstract'); return got; };
+  const got = await Promise.any([read(pubMed([`${best.pmid}[uid]`], 1)), read(europePmc(`EXT_ID:${best.pmid} AND SRC:MED`, 1, { attempts: 2 }))]).catch((e) => { throw new Error(`report ${best.pmid} of ${name} not read: ${(e.errors ?? [e]).map((x) => x.message).join('; ')}`); });
+  return got.map((p) => ({ ...p, cites: best.cites }));
 }
 
 /** How many parts of the question a title names, "lung-cancer mortality" being the same as "lung cancer mortality". */
