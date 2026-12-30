@@ -1033,3 +1033,11 @@ test('a trial is matched to the subject in its own wording', async () => {
   assert.ok(onSubject(['secondary mitral regurgitation'], 'patients with heart failure and functional mitral regurgitation'));
   assert.ok(!onSubject(['secondary mitral regurgitation'], 'patients with aortic stenosis'));
 });
+
+test('an uncited named trial is restored even when it shares a figure with the text', async () => {
+  const { withNamedResults } = await import('../src/synthesis.js');
+  const p = (trial, year, abstract) => ({ trial, year, abstract, named: true, kind: 'randomised trial', title: trial });
+  const papers = [p('COAPT', 2018, 'Hospitalization for heart failure was lower (hazard ratio, 0.53; 95% confidence interval [CI], 0.40 to 0.70).'), p('RESHAPE-HF2', 2024, 'Hospitalization for heart failure was lower with the device (rate ratio, 0.64; 95% confidence interval [CI], 0.48 to 0.85).')];
+  const out = withNamedResults('COAPT found fewer admissions (0.53, 95% CI 0.40-0.70) [1]. A review gave 0.62 (0.48-0.79) [1].', papers, [['repair'], ['heart failure']]);
+  assert.match(out, /RESHAPE-HF2 report \(2024\) states: "[^"]*0\.64/); assert.ok(!/COAPT report/.test(out));
+});

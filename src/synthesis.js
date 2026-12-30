@@ -112,7 +112,10 @@ export function withNamedResults(text, papers, concepts) {
   const missing = papers.map((p, i) => ({ p, i })).filter(({ p }) => p.named && p.kind === 'randomised trial').map(({ p, i }) => {
     const r = mainResult(p, concepts);
     const have = new Set(decimals(text).map(Number));
-    return !r || decimals(r).some((x) => have.has(Number(x))) ? null : `The ${p.year} trial report states: "${r.replace(/"/g, "'").replace(/[.\s]+$/, '')}" [${i + 1}].`;
+    // one figure in common can be chance (0.48 is in many intervals): an uncited trial counts as given only when most of its figures are there
+    const ds = decimals(r ?? ''), hit = ds.filter((x) => have.has(Number(x))).length;
+    const given = new RegExp(`\\[(?:\\d+\\s*,\\s*)*${i + 1}(?:\\s*,\\s*\\d+)*\\]`).test(text) ? hit > 0 : hit > ds.length / 2;
+    return !r || given ? null : `The ${p.trial ? `${p.trial} report (${p.year})` : `${p.year} trial report`} states: "${r.replace(/"/g, "'").replace(/[.\s]+$/, '')}" [${i + 1}].`;
   }).filter(Boolean);
   if (!missing.length) return text;
   const [first, ...rest] = sentences(text);
