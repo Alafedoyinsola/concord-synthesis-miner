@@ -925,3 +925,12 @@ test('a stock verdict does not open the answer to a question that is not yes or 
   assert.equal(plainOpening('Not for most people: the PREDIMED trial found less [1].', 'What do the PREDIMED trials say about diet?'), 'The PREDIMED trial found less [1].');
   assert.equal(plainOpening('Not for most people: harms offset it [1].', 'Should adults take aspirin?'), 'Not for most people: harms offset it [1].');
 });
+
+test('a named trial left without its main result has it quoted from its abstract', async () => {
+  const { withNamedResults } = await import('../src/synthesis.js');
+  const p = { named: true, kind: 'randomised trial', year: 2011, title: 'T', abstract: 'There were more cancers (rate ratio, 1.13; 95% confidence interval [CI], 1.03 to 1.23). There were 247 deaths from lung cancer in one group and 309 in the other, a relative reduction of 20.0% (95% CI, 6.8 to 26.7; P=0.004). Screening helps.' };
+  const c = [['ct screening'], ['smokers'], ['lung cancer mortality']];
+  const out = withNamedResults('Screening lowers deaths [1]. Positive tests were 24.2% [1].', [p], c);
+  assert.match(out, /^Screening lowers deaths \[1\]\. The 2011 trial report states: "There were 247 deaths .*20\.0%.*" \[1\]\. Positive tests/);
+  assert.equal(withNamedResults('Deaths fell 20.0% [1].', [p], c), 'Deaths fell 20.0% [1].');
+});

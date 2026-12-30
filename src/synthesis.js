@@ -79,13 +79,35 @@ export const harmsSourced = (body, sources) => HARM_WORDS.every((h) => !h.test(b
 export function harmsNote(question, papers) {
   if (!HARMS_ASKED.test(question ?? '')) return '';
   const on = papers.map((p, i) => (/\b(?:over-?diagnos\w+|harms?|adverse|safety|side[- ]effects?|symptoms|intolerance|tolerability|complications?|false[- ]positives?)\b/i.test(p.title) ? `[${i + 1}]` : null)).filter(Boolean);
-  return `\n(The question asks for the downsides too: give each one a source states, with its figure, in one or two sentences of their own${on.length ? `; ${on.join(', ')} ${on.length > 1 ? 'are' : 'is'} about them` : ''}. Ascribe a downside only to the study whose abstract reports it.)`;
+  return `\n(The question asks for the downsides too: first the main results on the benefit with their figures, then give each one a source states, with its figure, in one or two sentences of their own${on.length ? `; ${on.join(', ')} ${on.length > 1 ? 'are' : 'is'} about them` : ''}. Ascribe a downside only to the study whose abstract reports it.)`;
 }
 
 const YES_NO = /(?:^|[.?!:,]\s+|\b(?:and|whether)\s+)(?:is|are|do|does|did|can|could|should|will|would|has|have|was|were|it is|there is)\b/i;
 /** "Not for most people:" answers a yes-or-no question; opening any other it contradicts what follows. */
 export const plainOpening = (text, question) => (!question || YES_NO.test(question) ? text
   : text.replace(/^\s*(?:yes|no|not for most people|not routinely)\s*[:,;.–—-]+\s*(\p{L})/iu, (_, c) => c.toUpperCase()));
+
+/** The sentence of a trial's abstract that gives its effect on the outcome asked about, with its interval; null when none does. */
+export function mainResult(p, concepts) {
+  const plain = (s) => s.toLowerCase().replace(/\b(?:deaths?|died|dying|fatal)\b/g, 'mortality').replace(/-/g, ' ');
+  const wanted = [...new Set(concepts.slice(1).flatMap((g) => plain(g[0]).split(/\s+/)))].filter((w) => w.length > 3);
+  const score = (s) => wanted.filter((w) => plain(s).includes(w)).length + (/\bprimary (?:outcome|end ?point)\b/i.test(s) ? 1.5 : 0);
+  const best = sentences(p.abstract ?? '').filter((s) => /\b(?:CI|confidence interval)\b/i.test(s) && s.length < 520).map((s) => ({ s, v: score(s) })).sort((a, b) => b.v - a.v)[0];
+  return best && best.v >= 1 ? best.s.replace(/^(?:(?:[A-Z][A-Za-z]+ ){0,3}[A-Z][A-Za-z]+:|[A-Z ]{6,}:?)\s+/, '').trim() : null;
+}
+
+/** A trial the question names is always given with its main result: left out by the draft, it is quoted from the abstract. */
+export function withNamedResults(text, papers, concepts) {
+  const decimals = (s) => s.match(/\d+[.·]\d+/g)?.map((x) => x.replace('·', '.')) ?? [];
+  const missing = papers.map((p, i) => ({ p, i })).filter(({ p }) => p.named && p.kind === 'randomised trial').map(({ p, i }) => {
+    const r = mainResult(p, concepts);
+    const have = new Set(decimals(text).map(Number));
+    return !r || decimals(r).some((x) => have.has(Number(x))) ? null : `The ${p.year} trial report states: "${r.replace(/"/g, "'").replace(/[.\s]+$/, '')}" [${i + 1}].`;
+  }).filter(Boolean);
+  if (!missing.length) return text;
+  const [first, ...rest] = sentences(text);
+  return [first, ...missing, ...rest].join(' ');
+}
 
 /** Keep only sentences whose citations exist and whose figures are in a cited source. */
 export function checkDraft(draft, papers, question = '') {
@@ -422,6 +444,7 @@ async function build(input) {
         } catch (err) { console.error('correction failed:', err.message); }
       }
       c = withOpening(c);
+      if (c.kept >= 2) c = { ...c, text: withNamedResults(c.text, papers, ask.concepts) };
       removed = c.dropped.length;
       if (removed) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
       // checked sentences from one source still answer better than unconnected quotations
