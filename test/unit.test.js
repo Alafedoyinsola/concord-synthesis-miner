@@ -863,3 +863,25 @@ test('two separate things asked about together are each read on their own', asyn
   const out = eachSide([[p('Fluoride toothpaste for caries', 900), p('Fluoride toothpaste dose and oral health', 100), p('Fluoride toothpaste for road paint', 90)], [p('Powered toothbrushes for plaque', 500)]], [p('A brush with a paste', 1)], { concepts: g, pair: [g[0], g[1]], question: 'q' });
   assert.deepEqual(out.slice(0, 2).map((x) => x.title), ['Fluoride toothpaste for caries', 'Powered toothbrushes for plaque']); assert.equal(out.length, 4);
 });
+
+test('an unsupported superlative is toned down, a sourced one is kept', async () => {
+  const { noSuperlative } = await import('../src/synthesis.js');
+  assert.equal(noSuperlative('The largest pooled analysis found X [1].', [{ title: 'a', abstract: 'b' }]), 'A large pooled analysis found X [1].');
+  assert.equal(noSuperlative('The largest trial found X [1].', [{ title: 'a', abstract: 'the largest trial to date' }]), 'The largest trial found X [1].');
+});
+
+test('the review most cited per year now leads an older one', async () => {
+  const { withCurrent } = await import('../src/retrieve.js');
+  const r = (title, year, cites) => ({ title, year, cites, doi: title, kind: 'systematic review or meta-analysis', abstract: 'glp-1 receptor agonists cardiovascular outcomes '.repeat(8), journal: 'J', url: title });
+  const old = r('GLP-1 receptor agonists and cardiovascular outcomes: review one', 2019, 900), mid = r('GLP-1 receptor agonists and cardiovascular outcomes: review two', 2021, 1349), fresh = r('GLP-1 receptor agonists and cardiovascular outcomes: review three', 2025, 360);
+  const out = withCurrent([old], [old, mid, fresh], { concepts: [['glp-1 receptor agonists'], ['cardiovascular outcomes']], question: 'GLP-1 receptor agonists cardiovascular outcomes' }, 2026);
+  assert.deepEqual(out.map((p) => p.year), [2021, 2025, 2019]);
+});
+
+test('one search that fails does not lose the others, and counts come from elsewhere', async () => {
+  const { anyOf, countCites } = await import('../src/retrieve.js');
+  assert.deepEqual(await anyOf([Promise.resolve([1]), Promise.reject(new Error('timed out'))]), [[1]]);
+  await assert.rejects(anyOf([Promise.reject(new Error('timed out'))]), /timed out/);
+  const [a, b] = await countCites([{ doi: '10.1/a', cites: 0 }, { doi: '10.1/b', cites: 7 }], async () => new Map([['10.1/a', { cites: 90 }]]));
+  assert.deepEqual([a.cites, b.cites], [90, 7]);
+});

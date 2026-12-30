@@ -4,7 +4,7 @@
 // record of the same paper without the flag, so every record with that title is read.
 import { cached, clip, getJson, UpstreamError } from '../http.js';
 import { words } from '../question.js';
-import { doiIn, pmidIn, quotedTitle } from './ask.js';
+import { doiIn, pmidIn, quotedSubject, quotedTitle } from './ask.js';
 
 const text = (s) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const PREFIX = /^\s*(?:retracted(?: article)?|withdrawn|removed|retraction)\s*[:.]\s*/i;
@@ -19,9 +19,9 @@ export function statusAsked(question) {
   const title = quotedTitle(question);
   if (!doi && !pmid && !title) return null;
   // literature on "X" names a subject in quotes, not a paper
-  if (!doi && !pmid && /\b(?:literature|papers|articles|studies|publications|research|works)\b[^"“”.?]{0,60}\b(?:on|about|regarding|concerning|covering|for|into)\s+["“]/i.test(question)) return null;
+  if (!doi && !pmid && quotedSubject(question)) return null;
   const q = [title, doi].filter(Boolean).reduce((s, x) => { const i = s.toLowerCase().indexOf(x.toLowerCase()); return i < 0 ? s : `${s.slice(0, i)} it ${s.slice(i + x.length)}`; }, question);
-  const asks = /\b(?:publication|retraction|editorial|current|correction|integrity) status\b|\bstatus of\b[^?]*\b(?:retract|correct|withdraw)|\b(?:has|have|had|was|were|is|are|been|unchanged|whether|if|or|still)\b[^.?]{0,60}\b(?:retracted|corrected|withdrawn)\b|\bexpressions? of concern\b/i.test(q);
+  const asks = /\b(?:publication|retraction|editorial|current|correction|integrity|bibliographic) status\b|\bstatus of\b[^?]*\b(?:retract|correct|withdraw)|\b(?:has|have|had|was|were|is|are|been|unchanged|whether|if|or|still)\b[^.?]{0,60}\b(?:retracted|corrected|withdrawn)\b|\bexpressions? of concern\b/i.test(q);
   // asking for the notice itself is another request
   return asks && !/\b(?:find|give|provide|return|identify)\b[^.?]{0,60}\bnotice\b/i.test(q) ? { doi, pmid, title } : null;
 }

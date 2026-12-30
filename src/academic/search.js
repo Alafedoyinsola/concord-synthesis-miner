@@ -341,6 +341,14 @@ export function limitsText(ask) {
 const STATUS = { none: 'no retraction or correction notice on record', correction: 'corrected, not retracted', 'expression of concern': 'under an expression of concern, not retracted', retraction: 'RETRACTED', unread: 'retraction status not confirmed' };
 const upTo = (n) => (n === 1 ? 'one' : String(n));
 
+/** How well each paper meets the subject, when the request asks for its match or scope. */
+export function sayScope(papers, topic) {
+  const own = keyWords(topic).map((w) => [w]);
+  const whole = papers.filter((p) => match(own, p.title) === 1).length, rest = papers.filter((p) => match(own, p.title) < 1 && match(own, `${p.title} ${p.abstract}`) === 1).length;
+  const part = papers.length - whole - rest;
+  return ` Match scope: searched for "${topic}" in titles, abstracts and full texts; of the ${papers.length} listed, ${[whole && `${upTo(whole)} ${whole === 1 ? 'has' : 'have'} every word of it in the title`, rest && `${upTo(rest)} in the title and abstract together`, part && `${upTo(part)} ${part === 1 ? 'matches' : 'match'} by related wording`].filter(Boolean).join(', ')}. This is a selection of the closest matches, not every paper on the subject.`;
+}
+
 /** What the notice check covered, said for the papers listed. */
 export function sayChecked(states, dropped = []) {
   const both = states.filter((s) => s.read.length === 2).length, single = states.filter((s) => s.read.length === 1).length, none = states.length - both - single;
@@ -465,7 +473,7 @@ export async function academicSearch(input) {
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
+    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${top.length > 1 && ask.topic && /\bmatch(?:ing)? scope\b|\bscope of (?:the )?match|\brelevance (?:notes?|scope)\b/i.test(question) ? sayScope(top, ask.topic) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
     source_count: top.length, sources: top.map(link), brief: one || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),

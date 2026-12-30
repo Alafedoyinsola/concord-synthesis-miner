@@ -67,6 +67,10 @@ export const tidy = (d) => String(d)
 /** Percentages that follow from a ratio the same sentence gives: "14% lower (HR 0.86)", "a 30% higher risk (RR 1.30)". */
 const fromRatios = (s) => new Set([...s.replace(/(\d)·(\d)/g, '$1.$2').matchAll(/\b(?:HR|RR|OR|IRR|(?:hazard|risk|odds|rate) ratio)s?\b[^\d]{0,12}(\d\.\d+)/gi)].map((m) => String(Math.round(Math.abs(1 - Number(m[1])) * 100))));
 
+/** "The largest review" is the drafter's guess unless a source says so of itself. */
+export const noSuperlative = (text, papers) => (papers.some((p) => /\blargest\b/i.test(`${p.title} ${p.abstract}`)) ? text
+  : text.replace(/\b(t)he largest (?=(?:[\w-]+ ){0,2}(?:analys[ie]s|review|meta-analys[ie]s|study|trial)\b)/gi, (_, t) => (t === 'T' ? 'A large ' : 'a large ')));
+
 /** Keep only sentences whose citations exist and whose figures are in a cited source. */
 export function checkDraft(draft, papers, question = '') {
   const asked = nums(question); // a figure repeated from the question ("since 2022") claims nothing new
@@ -86,7 +90,7 @@ export function checkDraft(draft, papers, question = '') {
     const at = cuts.find((i) => i >= 60 && !open(s.slice(0, i)) && /\d/.test(s.slice(0, i).replace(/\[[\d\s,–-]+\]/g, '')) && !/^(?:while|whereas|although|though|if|when|because|since|unlike|despite)\b/i.test(s) && passes(s.slice(0, i)));
     return at ? `${s.slice(0, at)}.` : null;
   };
-  for (const raw of tidy(draft).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
+  for (const raw of noSuperlative(tidy(draft), papers).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
     const line = [];
     for (const s of sentences(raw)) {
       const ok = passes(s);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAsk } from '../src/academic/ask.js';
-import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, together, sayChecked, evidenceLimits, withCounts, doiFirst } from '../src/academic/search.js';
+import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, sayScope, together, sayChecked, evidenceLimits, withCounts, doiFirst } from '../src/academic/search.js';
 import { tieNotices } from '../src/academic/status.js';
 
 test('a request for papers is read into its topic and its limits', () => {
@@ -298,4 +298,16 @@ test('scattered words of a subject do not make a paper on it', async () => {
   assert.deepEqual(withPair([a, b], 'direct air carbon capture sorbent energetics'), [b]);
   assert.deepEqual(withPair([a], 'direct air carbon capture sorbent energetics'), [a]);
   assert.deepEqual(withPair([a, b], 'mercury sorbents'), [a, b]);
+});
+
+test('a quoted subject is searched as a subject, and instructions are not part of it', () => {
+  const a = readAsk('Search peer-reviewed scholarly literature for "AlphaFold protein structure prediction accuracy" and provide verifiable paper titles, DOIs, publication years, and match scope.');
+  assert.equal(a.title, null);
+  assert.equal(a.topic, 'AlphaFold protein structure prediction accuracy');
+  assert.equal(readAsk('Who wrote the paper "Attention Is All You Need"?').title, 'Attention Is All You Need');
+  assert.equal(readAsk('Identify peer-reviewed literature on gene therapy from 2023 to 2024 and list the first results.').topic, 'gene therapy');
+});
+
+test('the match scope says how each paper met the subject', () => {
+  assert.match(sayScope([{ title: 'AlphaFold accuracy', abstract: '' }, { title: 'AlphaFold', abstract: 'its accuracy' }, { title: 'Proteins', abstract: '' }], 'AlphaFold accuracy'), /one has every word of it in the title, one in the title and abstract together, one matches by related wording/);
 });

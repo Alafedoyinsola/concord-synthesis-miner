@@ -143,14 +143,18 @@ export const keyWords = (topic) => { const seen = new Set(); return words(topic)
 /** A title given in quotation marks: "An Integrated Process For Purification Of Lysozyme". */
 export const quotedTitle = (q) => [...q.matchAll(/["“]([^"”]{12,300})["”]/g), ...q.matchAll(/(?<=^|[\s(:])['‘]((?:[^'’]|['’](?=\p{L})){12,300})['’](?!\p{L})/gu)].map((m) => m[1].replace(/[.,;:]+$/, '').trim()).filter((t) => t.split(/\s+/).length >= 4).sort((a, b) => b.length - a.length)[0] ?? null;
 
+/** "literature for "X"", "papers on "X"": the quotation marks hold a subject, not one paper's title. */
+export const quotedSubject = (q) => /\b(?:literature|papers|articles|studies|publications|research|works)\b[^"“”.?]{0,60}\b(?:on|about|regarding|concerning|covering|for|into)\s+["“]/i.test(q);
+
 export function readAsk(question, now = new Date().getFullYear()) {
   const q = String(question).replace(/\s+/g, ' ').trim();
   const author = authorIn(q), journal = journalIn(q);
   const coauthors = coauthorsIn(q, author);
-  const title = quotedTitle(q);
+  const quoted = quotedTitle(q);
+  const title = quoted && quotedSubject(q) && words(quoted).length < 9 ? null : quoted;
   // "Electrochemistry bibliography check: cite ..." announces the task
   const bare = q.replace(/^(?:[\w-]+\s+){0,4}(?:bibliography|citation|reference|literature|source)s?\s+(?:check|request|task|query|lookup|search|verification)\s*:\s*(?=\S+\s+\S)/i, '');
-  const topic = title ?? topicOf(bare, { author, journal, coauthors });
+  const topic = quoted ?? topicOf(bare.replace(/,?\s+(?:and|then)\s+(?:list|show|give|return|provide|report|present|summari[sz]e)\s+(?:me\s+)?(?:the\s+)?(?:first|top|main|key|best|resulting)?\s*(?:\w+\s+)?(?:results?|hits|matches|ones|findings)\b/i, ' '), { author, journal, coauthors });
   const span = years(q, now);
   const n = q.match(new RegExp(`\\b(?:top|find|list|give(?: me)?|show(?: me)?|name|cite|least|to|recommend|suggest|the|provide|return|identify|need|want|for)?\\s*${N}\\s+(?:(?!years?|months?|decades?)[\\w-]+\\s+){0,5}?${PAPER}\\b`, 'i'));
   // an author with the journal or the one year points at one paper

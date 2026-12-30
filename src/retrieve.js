@@ -301,6 +301,34 @@ export function withLandmarks(papers, found, ask) {
   return [...rest.slice(0, 2), ...good, ...rest.slice(2)];
 }
 
+/** What the searches that answered found; an error only when none did. */
+export async function anyOf(runs) {
+  const done = await Promise.allSettled(runs);
+  if (done.every((d) => d.status === 'rejected')) throw done[0].reason;
+  for (const d of done) if (d.status === 'rejected') console.error(`one search left out: ${d.reason.message}`);
+  return done.filter((d) => d.status === 'fulfilled').map((d) => d.value);
+}
+
+/** Citation counts by DOI for papers whose own database gives none. */
+export async function countCites(papers, look = publicationDetails) {
+  const lacking = papers.filter((p) => p.doi && !p.cites).slice(0, 50);
+  const got = lacking.length ? await look([...new Set(lacking.map((p) => p.doi))]).catch(() => new Map()) : new Map();
+  for (const p of lacking) p.cites = got.get(p.doi)?.cites ?? p.cites;
+  return papers;
+}
+
+/** A search for any wording of a concept whose words all stand in the title, in any order. */
+export const looseTitle = (g) => `(${g.slice(0, 4).map((t) => `(${words(t).map((w) => `TITLE:"${w}"`).join(' AND ')})`).join(' OR ')})`;
+
+/** The review the field leans on most now, and the leading one of the past three years, read first: an older pooled analysis is often superseded. */
+export function withCurrent(papers, pool, ask, now = new Date().getFullYear()) {
+  if (ask.pair || ask.family || ask.aspects?.length || ask.to || !HEALTH_TOPIC.test(ask.question ?? '')) return papers;
+  const rate = (p) => p.cites / Math.max(1, now - p.year + 1);
+  const good = rank(pool, ask).filter((p) => p.kind === 'systematic review or meta-analysis' && p.inTitle === 1 && p.year >= now - 6 && p.cites >= 40).sort((a, b) => rate(b) - rate(a));
+  const lead = [good[0], good.find((p) => p !== good[0] && p.year >= now - 2)].filter(Boolean);
+  return [...lead, ...papers.filter((p) => !lead.some((g) => (g.doi && g.doi === p.doi) || sameName(g.title, p.title)))];
+}
+
 /**
  * The most cited reviews of the very relation asked about, read first. PubMed and Europe PMC are asked
  * for reviews, but hold few outside life science, and there the search by relevance alone can miss them.
@@ -344,21 +372,25 @@ export async function retrieve(asked) {
   };
   const pool = (await Promise.all([
     get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])${pmYears}`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}${pmYears}`])),
-    get('Europe PMC', async () => (await Promise.all([
+    get('Europe PMC', async () => (await anyOf([
       europePmc(`${field(concepts, 'TITLE')} AND ${REVIEWS}${epYears}`),
       europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${field(concepts, 'TITLE_ABS')}${epYears}`),
       // the reviews the field itself cites most, which a relevance search can miss
       europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${REVIEWS}${epYears}`, 8, { cited: true }),
+      // titles split a phrase ("Cardiovascular, mortality, and kidney outcomes"), so here its words are enough
+      ...(from || !concepts[1] || !HEALTH_TOPIC.test(ask.question ?? '') ? [] : [6, 2].map((back) => europePmc(`${field(concepts.slice(0, 1), 'TITLE')} AND ${looseTitle(concepts[1])} AND ${REVIEWS} AND PUB_YEAR:[${new Date().getFullYear() - back} TO 3000]`, 8, { cited: true }))),
     ])).flat()),
   ])).flat();
+  // without Europe PMC nothing says which papers the field cites: OpenAlex then gives the counts
+  if (failed.includes('Europe PMC')) await countCites(pool);
   let best = rank(pool, ask);
   let landmarks = [];
   let reviews = [];
   // few well-matched reviews usually means the subject is outside life science
   if (economyQuestion(ask.question) || best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     // papers the plan remembers by title count only when the index really holds them
-    const anyOf = (g) => `(${g.slice(0, 4).map((t) => `"${t.replace(/["()]/g, ' ')}"`).join(' OR ')})`;
-    const pooled = concepts.length <= 3 ? get('OpenAlex', () => openAlex([(concepts.length > 1 ? concepts.slice(1) : concepts).map(anyOf).join(' AND ')], from, { cited: true, reviews: true, titled: concepts[0].slice(0, 4) })) : Promise.resolve([]);
+    const either = (g) => `(${g.slice(0, 4).map((t) => `"${t.replace(/["()]/g, ' ')}"`).join(' OR ')})`;
+    const pooled = concepts.length <= 3 ? get('OpenAlex', () => openAlex([(concepts.length > 1 ? concepts.slice(1) : concepts).map(either).join(' AND ')], from, { cited: true, reviews: true, titled: concepts[0].slice(0, 4) })) : Promise.resolve([]);
     const known = Promise.all((ask.known ?? []).map((t) => get('OpenAlex', async () => (await openAlex([t], null, { titled: [t], cited: true })).find((p) => sameName(p.title, t)))));
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
       ...(ask.leading || economyQuestion(ask.question) ? [get('OpenAlex', () => openAlex(terms, from, { cited: true }))] : []),
@@ -413,6 +445,7 @@ export async function retrieve(asked) {
   if (!ask.aspects?.length && !ask.pair && best.length) best = everyPart(best, pool, ask);
   if (landmarks.length && !ask.pair) best = withLandmarks(best, landmarks, ask);
   if (reviews.length && !ask.pair) best = withReviews(best, reviews, ask);
+  best = withCurrent(best, pool, ask);
   // the trials and reviews the question names come first, whatever their age
   const named = await byName;
   if (named.length) best = [...named.map((p) => ({ ...p, named: true })), ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
