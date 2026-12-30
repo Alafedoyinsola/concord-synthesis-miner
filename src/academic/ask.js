@@ -62,9 +62,13 @@ export function coauthorsIn(q, author) {
   return out;
 }
 
-const JOURNALS = 'Reviews of Modern Physics|Nature(?: [A-Z][a-z]+){0,2}|Science(?: Advances| Translational Medicine)?|Cell(?: [A-Z][a-z]+)?|(?:The )?Lancet(?: [A-Z][a-z]+){0,3}|(?:The )?New England Journal of Medicine|NEJM|JAMA(?: [A-Z][a-z]+){0,2}|(?:The )?BMJ|PNAS|PLOS (?:ONE|Medicine|Biology|Genetics)|Physical Review(?: Letters| [A-EX])?|(?:The )?Journal of [A-Z][\\w ,&-]*?|IEEE Transactions on [A-Z][\\w ,&-]*?|Annals of [A-Z][\\w -]*?';
+const JOURNALS = 'Reviews of Modern Physics|Nature(?: [A-Z][a-z]+){0,2}|Science(?: Advances| Translational Medicine)?|Cell(?: [A-Z][a-z]+)?|(?:The )?Lancet(?: (?:(?:&|and) )?[A-Z][a-z]+){0,4}|(?:The )?New England Journal of Medicine|NEJM|JAMA(?: [A-Z][a-z]+){0,2}|(?:The )?BMJ|PNAS|PLOS (?:ONE|Medicine|Biology|Genetics)|Physical Review(?: Letters| [A-EX])?|(?:The )?Journal of [A-Z][\\w ,&-]*?|IEEE Transactions on [A-Z][\\w ,&-]*?|Annals of [A-Z][\\w -]*?';
+const SEARCHED = new RegExp(`\\b(?:[Ss]earch|[Bb]rowse|[Cc]heck|[Ss]can|[Ll]ook (?:in|through))\\s+(?:the\\s+journal\\s+)?["“]?(${JOURNALS})["”]?\\s+for\\s+`);
 export function journalIn(q) {
   const m = q.match(new RegExp(`\\b(?:in|from)\\s+(?:the\\s+journal\\s+)?["“]?(${JOURNALS})["”]?(?=\\s*(?:[,.?;]|$|\\b(?:on|about|since|from|between|after|before|published|in|that|over|during|by)\\b))`));
+  // "Search The Lancet Gastroenterology & Hepatology for trials on ..."
+  const searched = m ? null : q.match(SEARCHED);
+  if (searched) return searched[1].trim();
   // "the 1976 IEEE Transactions on Information Theory paper"
   const before = m ? null : q.match(new RegExp(`\\b(?:the|a|an|this|that)\\s+(?:${YEAR}\\s+)?(${JOURNALS})\\s+(?:paper|article|study)\\b`, 'i'));
   const n = (m?.[1] ?? (before && /^[A-Z]/.test(before[2]) ? before[2] : null))?.trim() ?? null;
@@ -121,6 +125,7 @@ export function topicOf(question, { author = null, journal = null, coauthors = [
   if (journal) t = t.replace(new RegExp(`\\b(?:${YEAR}\\s+)?${esc(journal)}(?=\\s+(?:paper|article|study)\\b)`), ' ');
   if (author) t = t.replace(new RegExp(`\\b(?:written |authored |co-?authored |published )?by (?:(?:dr|prof|professor)\\.? )?${author.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'), ' ').replace(`${author}'s`, ' ').replace(`${author}’s`, ' ');
   if (author) t = t.replace(new RegExp(`\\b(?:what|which)\\b[^.?]{0,30}?\\b(?:has|have|did|does)\\s+(?:(?:dr|prof|professor)\\.? )?${author.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(?:publish|published|write|written|author|authored|co-?authored)\\b\\s*(?:on|about|regarding)?`, 'i'), ' ');
+  if (journal && SEARCHED.test(t)) t = t.replace(SEARCHED, 'Find ');
   if (journal) t = t.replace(new RegExp(`\\b(?:published )?(?:in|from) (?:the journal )?["“]?${journal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["”]?`, 'i'), ' ');
   for (const re of STRIP) t = t.replace(re, ' ');
   // a second sentence that only gives instructions

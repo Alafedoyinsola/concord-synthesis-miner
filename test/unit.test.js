@@ -1047,3 +1047,17 @@ test('a short synonym inside a trial name does not hide the trial', async () => 
   assert.ok(!isTopic('RESHAPE-HF2', [['heart failure', 'hf']])); assert.ok(!isTopic('DAPA-HF', [['heart failure', 'hf']]));
   assert.ok(isTopic('GLP-1', [['glp-1 receptor agonists']])); assert.ok(isTopic('HF', [['heart failure', 'hf']]));
 });
+
+test('a number of studies asked for is read, and the plan adds no concept of its own', async () => {
+  const { studiesAsked, ownConcepts } = await import('../src/synthesis.js');
+  assert.equal(studiesAsked('Synthesize three desalination brine-management studies'), 3); assert.equal(studiesAsked('Compare 2 randomized trials of zinc'), 2);
+  assert.equal(studiesAsked('Synthesize the evidence on vitamin D'), null); assert.equal(studiesAsked('What do studies show about three meals a day?'), null);
+  assert.deepEqual(ownConcepts('Synthesize three desalination brine-management studies', [['desalination brine', 'brine disposal'], ['environmental impact']]), [['desalination brine', 'brine disposal']]);
+});
+test('"Search <journal> for ..." names the journal, not the topic', async () => {
+  const m = await import('../src/academic/ask.js');
+  const q = "Search The Lancet Gastroenterology & Hepatology for randomized controlled trials on Crohn's disease with publication year 2020 and list them.";
+  assert.equal(m.journalIn(q), 'The Lancet Gastroenterology & Hepatology');
+  assert.equal(m.journalIn('Find papers on asthma in The Lancet Respiratory Medicine since 2020'), 'The Lancet Respiratory Medicine');
+  assert.match(m.topicOf(q, { journal: m.journalIn(q) }), /^crohn['’]s disease$/i);
+});
