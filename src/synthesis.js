@@ -69,7 +69,7 @@ const fromRatios = (s) => new Set([...s.replace(/(\d)·(\d)/g, '$1.$2').matchAll
 
 /** "The largest review" is the drafter's guess unless a source says so of itself. */
 export const noSuperlative = (text, papers) => (papers.some((p) => /\blargest\b/i.test(`${p.title} ${p.abstract}`)) ? text
-  : text.replace(/\b(t)he largest (?=(?:[\w-]+ ){0,2}(?:analys[ie]s|review|meta-analys[ie]s|study|trial)\b)/gi, (_, t) => (t === 'T' ? 'A large ' : 'a large ')));
+  : text.replace(/\b(t)he (?:largest|biggest) (?=(?:[\w-]+ ){0,2}(?:analys[ie]s|review|meta-analys[ie]s|study|trial)\b)/gi, (_, t) => (t === 'T' ? 'A large ' : 'a large ')));
 
 /** Keep only sentences whose citations exist and whose figures are in a cited source. */
 export function checkDraft(draft, papers, question = '') {
@@ -130,7 +130,7 @@ async function draft(ask, papers, first = null) {
     { role: 'user', content: `Question: ${ask.question}${papers.some((p) => p.named) ? `\n(The question names certain trials or reviews. They are among the sources: ${papers.map((p, i) => (p.named ? `[${i + 1}]` : null)).filter(Boolean).join(', ')}. For each one named, state its own main result with the figure and confidence interval its abstract gives, before anything else.)` : ''}${ask.pair ? `\n(The question is about two separate things: ${ask.pair[0][0]}, and ${ask.pair[1][0]}. Write two or three sentences on each, citing at least two different sources for each: the main result of its largest review with the figure, interval and comparison, then what its other reviews add or put differently. Every claim of benefit needs its figure when an abstract states one. Then say what the two bodies of evidence show in common, and where they diverge: in outcome, size of effect, people studied, length and certainty.)` : ''}${ask.family ? '\n(The question is about a family of treatments. For each kind of treatment among the sources, say in a sentence of its own what its review found, with a figure where the abstract gives one and what it was compared with; then say which kinds have the stronger evidence and where the reviews disagree.)' : ''}${ask.details ? '\n(A reference list with every DOI, venue, year and citation count is added below your text, so leave DOIs out and write about the findings.)' : ''}\n\nSources:\n${list}` },
     ...(first ? [
       { role: 'assistant', content: first.text },
-      { role: 'user', content: first.lone && !first.dropped.length ? 'This rests on one source only. Write the whole synthesis again, adding what the other sources above report on the question, each with its citation. If a study the question names is not among the sources, say so once at most, and answer from the reviews and other studies given. Return only the synthesis.' : `These sentences were rejected, because they cite no source or contain a figure that is not in a source they cite:\n${first.dropped.map((x) => `- ${x}`).join('\n')}\nReturn the whole synthesis again with those sentences corrected: add the right citations, and remove or replace any figure the cited source does not state. Return only the synthesis.` },
+      { role: 'user', content: first.lone && !first.dropped.length ? 'This rests on too few of the sources. Write the whole synthesis again, adding what the other sources above report on the question, each with its citation. If a study the question names is not among the sources, say so once at most, and answer from the reviews and other studies given. Return only the synthesis.' : `These sentences were rejected, because they cite no source or contain a figure that is not in a source they cite:\n${first.dropped.map((x) => `- ${x}`).join('\n')}\nReturn the whole synthesis again with those sentences corrected: add the right citations, and remove or replace any figure the cited source does not state. Return only the synthesis.` },
     ] : []),
   ], { timeoutMs: first ? 9000 : 20000, maxTokens: 1600 });
 }
@@ -396,12 +396,12 @@ async function build(input) {
       // the correction costs a second model request (a daily quota), so only when the first draft cannot stand
       // or has lost its opening sentence, which holds the direct answer, or much of its body
       // sound but resting on one source alone: that is a summary, not a synthesis
-      const lone = (x) => x.kept >= 3 && cited(x.text).size === 1 && papers.length >= 3;
+      const lone = (x) => x.kept >= 3 && ((cited(x.text).size === 1 && papers.length >= 3) || (cited(x.text).size === 2 && papers.length >= 5));
       if ((needsCorrection(c) || lostNamed(c, papers) || lone(c)) && Date.now() - t0 < 24000) {
         // one chance to correct what the check rejected; the corrected text is checked just the same
         try {
           const again = checkDraft(withoutInference(await draft(ask, papers, { text, dropped: c.dropped, lone: lone(c) })), papers, ask.question);
-          if (lone(c) ? again.kept >= 3 && cited(again.text).size >= 2 : again.kept > c.kept || (lostNamed(c, papers) && !lostNamed(again, papers) && again.kept >= 3) || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
+          if (lone(c) ? again.kept >= 3 && cited(again.text).size > cited(c.text).size : again.kept > c.kept || (lostNamed(c, papers) && !lostNamed(again, papers) && again.kept >= 3) || (c.lostOpening && !again.lostOpening && again.kept >= 3)) c = again;
         } catch (err) { console.error('correction failed:', err.message); }
       }
       c = withOpening(c);

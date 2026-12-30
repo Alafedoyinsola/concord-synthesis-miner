@@ -324,7 +324,7 @@ export const looseTitle = (g) => `(${g.slice(0, 4).map((t) => `(${words(t).map((
 export function withCurrent(papers, pool, ask, now = new Date().getFullYear()) {
   if (ask.pair || ask.family || ask.aspects?.length || ask.to || !HEALTH_TOPIC.test(ask.question ?? '')) return papers;
   const rate = (p) => p.cites / Math.max(1, now - p.year + 1);
-  const good = rank(pool, ask).filter((p) => p.kind === 'systematic review or meta-analysis' && p.inTitle === 1 && p.year >= now - 6 && p.cites >= 40).sort((a, b) => rate(b) - rate(a));
+  const good = rank(pool, ask).filter((p) => p.kind === 'systematic review or meta-analysis' && p.inTitle === 1 && p.year >= now - 6 && p.cites >= 40 && !/\b(?:versus|vs\.?|combination|compared with|in combination|asian|white|black)\b/i.test(p.title)).sort((a, b) => rate(b) - rate(a));
   const lead = [good[0], good.find((p) => p !== good[0] && p.year >= now - 2)].filter(Boolean);
   return [...lead, ...papers.filter((p) => !lead.some((g) => (g.doi && g.doi === p.doi) || sameName(g.title, p.title)))];
 }
@@ -371,7 +371,9 @@ export async function retrieve(asked) {
     }
   };
   const pool = (await Promise.all([
-    get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])${pmYears}`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}${pmYears}`])),
+    get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])${pmYears}`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}${pmYears}`,
+      // the same current reviews as below, for when Europe PMC is slow
+      ...(from || !concepts[1] || !HEALTH_TOPIC.test(ask.question ?? '') ? [] : [`${pm(concepts.slice(0, 1), 'ti')} AND (${concepts[1].slice(0, 4).map((t) => `(${words(t).map((w) => `${w}[ti]`).join(' AND ')})`).join(' OR ')}) AND meta-analysis[pt] AND ${new Date().getFullYear() - 6}:3000[dp]`])])),
     get('Europe PMC', async () => (await anyOf([
       europePmc(`${field(concepts, 'TITLE')} AND ${REVIEWS}${epYears}`),
       europePmc(`${field(concepts.slice(0, 2), 'TITLE')} AND ${field(concepts, 'TITLE_ABS')}${epYears}`),
@@ -381,8 +383,8 @@ export async function retrieve(asked) {
       ...(from || !concepts[1] || !HEALTH_TOPIC.test(ask.question ?? '') ? [] : [6, 2].map((back) => europePmc(`${field(concepts.slice(0, 1), 'TITLE')} AND ${looseTitle(concepts[1])} AND ${REVIEWS} AND PUB_YEAR:[${new Date().getFullYear() - back} TO 3000]`, 8, { cited: true }))),
     ])).flat()),
   ])).flat();
-  // without Europe PMC nothing says which papers the field cites: OpenAlex then gives the counts
-  if (failed.includes('Europe PMC')) await countCites(pool);
+  // PubMed says nothing of which papers the field cites: OpenAlex gives the counts it lacks
+  await within(countCites(pool), 4000).catch(() => {});
   let best = rank(pool, ask);
   let landmarks = [];
   let reviews = [];
