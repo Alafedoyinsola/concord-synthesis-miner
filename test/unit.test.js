@@ -1061,3 +1061,36 @@ test('"Search <journal> for ..." names the journal, not the topic', async () => 
   assert.equal(m.journalIn('Find papers on asthma in The Lancet Respiratory Medicine since 2020'), 'The Lancet Respiratory Medicine');
   assert.match(m.topicOf(q, { journal: m.journalIn(q) }), /^crohn['’]s disease$/i);
 });
+
+test('a request too big for what is left of the minute goes to the next model without being refused first', async () => {
+  const { chat, waitFor } = await import('../src/llm.js');
+  const env = { ...process.env }; const real = globalThis.fetch;
+  Object.assign(process.env, { LLM_API_KEY: 'k', LLM_MODEL: 'tpm/main', LLM_BASE_URL: 'https://api.groq.com/openai/v1', LLM_FALLBACK_MODEL: 'tpm/small' });
+  for (const k of ['LLM2_API_KEY', 'LLM3_API_KEY']) delete process.env[k];
+  const asked = []; let more = {};
+  globalThis.fetch = async (_, o) => { asked.push(JSON.parse(o.body).model); return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { headers: { 'x-ratelimit-limit-tokens': '8000', 'x-ratelimit-remaining-tokens': '3000', ...more } }); };
+  try {
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1600 });
+    await chat([{ role: 'user', content: 'x'.repeat(12000) }], { maxTokens: 1600 }); // 4,600 needed: 12 s away
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1000 });
+    assert.deepEqual(asked, ['tpm/main', 'tpm/small', 'tpm/main']);
+    assert.equal(waitFor('tpm/main', 8000, Date.now() + 60_000), 0); assert.equal(waitFor('tpm/main', 9000), Infinity); assert.equal(waitFor('unknown', 9000), 0);
+    more = { 'x-ratelimit-remaining-requests': '0', 'x-ratelimit-reset-requests': '14m24s' };
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1000 });
+    await chat([{ role: 'user', content: 'x' }], { maxTokens: 1000 });
+    assert.deepEqual(asked.slice(3), ['tpm/main', 'tpm/small']);
+  } finally { globalThis.fetch = real; for (const k of ['LLM_API_KEY', 'LLM_MODEL', 'LLM_BASE_URL', 'LLM_FALLBACK_MODEL', 'LLM2_API_KEY', 'LLM3_API_KEY']) { if (env[k] === undefined) delete process.env[k]; else process.env[k] = env[k]; } }
+});
+
+test('an invented meaning, scale or gap does not survive the check against the abstracts', async () => {
+  const { sourceAbbreviations, gapClaims, checkDraft } = await import('../src/synthesis.js');
+  const papers = [{ title: 'Brine treatment', abstract: 'Electrolysis of brine lowered salinity, giving an economically viable process with little environmental impact.', year: 2024 },
+    { title: 'Hybrid design', abstract: 'Scenarios use multistage freeze desalination (FD) and direct contact membrane distillation (DCMD).', year: 2024 },
+    { title: 'EDR', abstract: 'A bench-scale unit cut dissolved solids from 29,000 to 1,716 mg/L.', year: 2022 }];
+  assert.equal(sourceAbbreviations('It used an indirect flash-driven (FD) process and direct contact membrane distillation (DCMD) [2].', papers), 'It used an indirect freeze desalination (FD) process and direct contact membrane distillation (DCMD) [2].');
+  assert.equal(gapClaims('They agree [1]. None of the three studies evaluates economic or environmental impacts [1][2].', papers), 'They agree [1].');
+  assert.equal(gapClaims('None of the three studies assessed groundwater contamination or seabird mortality [1].', papers), 'None of the three abstracts assessed groundwater contamination or seabird mortality [1].');
+  const kept = 'None of the trials reported a difference in mortality [1].'; assert.equal(gapClaims(kept, papers), kept);
+  const c = checkDraft('They differ in scale (pilot-plant versus bench-scale) and technology (electrolysis, distillation) [1][3]. The first was a pilot plant [1]. The unit was bench-scale [3].', papers);
+  assert.equal(c.text, 'They differ in scale and technology (electrolysis, distillation) [1][3]. The unit was bench-scale [3].');
+});

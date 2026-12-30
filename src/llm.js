@@ -72,6 +72,19 @@ const limited = new Map();
 const remaining = new Map();
 const LOW = 40;
 const skip = (m) => (limited.get(m) ?? 0) > Date.now();
+// model -> its tokens-per-minute allowance as last reported; it refills evenly, so a request that would
+// not fit yet can be sent elsewhere at once instead of being refused first
+const minute = new Map();
+const span = (x) => [...String(x ?? '').matchAll(/([\d.]+)(ms|s|m|h)/g)].reduce((n, [, v, u]) => n + v * { ms: 1, s: 1000, m: 60_000, h: 3600_000 }[u], 0);
+/** Milliseconds until a request of this size fits the model's per-minute allowance (0 when it fits or is not known). */
+export function waitFor(model, need, now = Date.now()) {
+  const r = minute.get(model);
+  if (!r) return 0;
+  const has = Math.min(r.limit, r.left + ((now - r.at) * r.limit) / 60_000);
+  return need <= has ? 0 : need > r.limit ? Infinity : Math.ceil(((need - has) * 60_000) / r.limit);
+}
+// what the provider counts: the prompt (about four characters a token) and the room kept for the reply
+const size = (messages, maxTokens) => Math.ceil(messages.reduce((n, x) => n + String(x.content ?? '').length, 0) / 4) + maxTokens;
 
 /** One chat completion; returns the reply text. Throws on any failure (the caller falls back). */
 // maxTokens is generous: on reasoning models (gpt-oss, qwen3) hidden reasoning counts against it
@@ -92,6 +105,12 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000, ligh
     const quick = ready.findLastIndex((p) => p.key === key && p.base === base && p.model !== model);
     if (quick > 0) ready.unshift(...ready.splice(quick, 1));
   }
+  const wait = ready.includes(main) ? waitFor(model, size(messages, maxTokens)) : 0;
+  if (wait && ready.length > 1) {
+    // the same model elsewhere is as good as waiting; without it a short wait beats a smaller model
+    if (ready[0] === main && wait <= 6000 && left() > wait + 5000 && !same.some((p) => ready.includes(p))) await new Promise((r) => setTimeout(r, wait));
+    else ready.splice(ready.indexOf(main), 1);
+  }
   let last = null;
   for (const p of ready.length ? ready : [main]) {
     const m = p.model;
@@ -101,7 +120,11 @@ export async function chat(messages, { timeoutMs = 30000, maxTokens = 3000, ligh
       return await complete(p, messages, { timeoutMs: p === (ready.at(-1) ?? main) ? left() : Math.min(left(), other.includes(p) ? 10_000 : Infinity, Math.max(4000, left() / 2)), maxTokens });
     } catch (err) {
       last = err;
-      if (p !== ready.at(-1)) console.error(`model ${m} failed, trying the next: ${err.message}`);
+      if (p !== ready.at(-1)) {
+        // a used-up allowance is expected on a free plan, and is no fault
+        if (err.retryAfterMs) console.log(`model ${m} is at its ${err.daily ? 'daily' : 'per-minute'} limit, using the next`);
+        else console.error(`model ${m} failed, trying the next: ${err.message}`);
+      };
       if (err.cut) { if (p === ready.at(-1)) throw err; continue; } // the reply ran out of room: the model itself is fine
       if (err.missing) { limited.set(m, Date.now() + 6 * 3600_000); continue; }
       if (!err.retryAfterMs) {
@@ -146,6 +169,10 @@ async function complete({ model, key, base }, messages, { timeoutMs, maxTokens }
     });
     const left = res.headers?.get?.('x-ratelimit-remaining-requests');
     if (left != null && left !== '' && Number.isFinite(Number(left))) remaining.set(model, Number(left));
+    // the last request of the day: the next would only be refused
+    if (left === '0') limited.set(model, Date.now() + Math.min(3600_000, span(res.headers.get('x-ratelimit-reset-requests')) || 3600_000));
+    const [cap, tokens] = ['limit', 'remaining'].map((k) => Number(res.headers?.get?.(`x-ratelimit-${k}-tokens`) || NaN));
+    if (cap > 0 && tokens >= 0) minute.set(model, { limit: cap, left: tokens, at: Date.now() });
     if (!res.ok) {
       // the provider's own reason (which limit, per minute or per day) helps tell a burst from a used-up quota
       const full = await res.text().catch(() => '');
