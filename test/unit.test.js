@@ -934,3 +934,10 @@ test('a named trial left without its main result has it quoted from its abstract
   assert.match(out, /^Screening lowers deaths \[1\]\. The 2011 trial report states: "There were 247 deaths .*20\.0%.*" \[1\]\. Positive tests/);
   assert.equal(withNamedResults('Deaths fell 20.0% [1].', [p], c), 'Deaths fell 20.0% [1].');
 });
+
+test('whether an effect exists is not answered with whether it is worth doing', async () => {
+  const { openingNote } = await import('../src/synthesis.js');
+  assert.match(openingNote('Does CT screening of heavy smokers reduce deaths from lung cancer?'), /whether an effect exists/);
+  assert.match(openingNote('What do the SPRINT and ACCORD trials show about blood pressure?'), /not a yes-or-no/);
+  assert.equal(openingNote('Should healthy adults take aspirin to prevent heart attacks?'), '');
+});
