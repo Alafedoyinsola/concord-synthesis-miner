@@ -1094,3 +1094,15 @@ test('an invented meaning, scale or gap does not survive the check against the a
   const c = checkDraft('They differ in scale (pilot-plant versus bench-scale) and technology (electrolysis, distillation) [1][3]. The first was a pilot plant [1]. The unit was bench-scale [3].', papers);
   assert.equal(c.text, 'They differ in scale and technology (electrolysis, distillation) [1][3]. The unit was bench-scale [3].');
 });
+
+test('studies set side by side are primary ones on the whole subject, when there are enough', async () => {
+  const { mostDirect } = await import('../src/synthesis.js');
+  const p = (title, kind = 'study') => ({ title, kind, abstract: '' });
+  const [a, b, c] = ['Desalination brine electrolysis', 'Brine from desalination plants', 'Hybrid desalination for brine'].map((t) => p(t));
+  const mill = p('Cold-rolling wastewater brine'); const rev = p('Desalination brine: a review', 'review');
+  const q = 'Synthesize three desalination brine-management studies';
+  assert.deepEqual(mostDirect(q, [rev, a, mill, b, c], 3), [a, b, c]);
+  assert.deepEqual(mostDirect(q, [rev, a, mill, b], 3), [rev, a, b]);
+  assert.deepEqual(mostDirect(q, [a, mill], 3), [a, mill]);
+  assert.deepEqual(mostDirect('Compare two randomized trials', [mill, rev], 2), [mill, rev]);
+});

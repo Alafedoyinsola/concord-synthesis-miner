@@ -266,6 +266,16 @@ export function studiesAsked(q) {
   const m = String(q).match(/\b(?:synthesi[sz]e|integrate|combine|compare|contrast|summari[sz]e|review|reconcile|synthesis of)\s+(?:the\s+)?(?:(?:findings|results|evidence)\s+(?:of|from)\s+)?(two|three|four|five|six|[2-6])\s+(?:[\w-]+\s+){0,7}?(?:studies|papers|trials|articles)\b/i);
   return m ? { two: 2, three: 3, four: 4, five: 5, six: 6 }[m[1].toLowerCase()] ?? Number(m[1]) : null;
 }
+const NOT_SUBJECT = /^(?:recent|random|control|clinic|publish|peer|review|differ|separat|independ|major|relevant|primary|manag|treat|effect|using|about|these|those|which|observ|cohort|large|small|human|existing|available|selected|original|empiric|experiment)/;
+/** For "synthesize three desalination brine-management studies": the primary studies that name every word of that subject, when there are enough of them. */
+export function mostDirect(question, papers, count) {
+  const subject = String(question).match(/\b(?:two|three|four|five|six|[2-6])\s+((?:[\w-]+\s+){1,7}?)(?:studies|papers|trials|articles)\b/i)?.[1] ?? '';
+  const words = (subject.toLowerCase().match(/[a-z]{5,}/g) ?? []).filter((w) => !NOT_SUBJECT.test(w));
+  if (!words.length) return papers;
+  const on = papers.filter((p) => p.named || words.every((w) => `${p.title} ${p.abstract}`.toLowerCase().includes(w.slice(0, 8))));
+  const primary = on.filter((p) => p.named || !/review|meta/.test(p.kind));
+  return primary.length >= count ? primary : on.length >= count ? on : papers;
+}
 /** Of the plan's concepts, those the question itself names; an aspect the plan added would narrow the search. */
 export function ownConcepts(q, groups) {
   const has = new Set(String(q).toLowerCase().match(/[a-z\d]{4,}/g) ?? []);
@@ -508,7 +518,7 @@ async function build(input) {
   if (!ask.terms.length) throw new InputError('question names no topic to search for');
   const registry = ask.trials ? registeredTrials(ask.concepts) : null;
   const { papers: got, read, failed } = await retrieve(ask);
-  let papers = got;
+  let papers = ask.count ? mostDirect(question, got, ask.count) : got;
   // a trial the plan left out is named by the reviews that pool it
   if (ask.trials && Date.now() - t0 < 14000) {
     const have = papers.filter((p) => p.trial).map((p) => p.trial);
