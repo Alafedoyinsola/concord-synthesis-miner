@@ -131,6 +131,14 @@ export function askedFacts(p, question) {
   return doi || first ? `${doi && first ? `${doi} and its ${first}` : doi || first}` : '';
 }
 
+/** Asked who introduced something, of two named papers a year apart and about as much cited the earlier one is it. */
+export function earliestFirst(papers, ask) {
+  const top = papers[0];
+  if (!ask.first || ask.latest || !top?.known || top.exact || !top.year) return papers;
+  const sooner = papers.filter((p) => p !== top && p.known && p.year && top.year - p.year === 1 && (p.cites ?? 0) >= 1000 && (p.cites ?? 0) * 2 >= (top.cites ?? 0)).sort((a, b) => b.cites - a.cites)[0];
+  return sooner ? [sooner, ...papers.filter((p) => p !== sooner)] : papers;
+}
+
 /** One entry per paper: the same DOI, or the same title, from two databases is one paper with the fuller record. */
 export function merge(lists) {
   const out = [];
@@ -306,7 +314,7 @@ export async function find(ask) {
   for (const x of fit) if (x.known && !x.exact) { const n = (g?.titles ?? []).findIndex((t) => sameTitle(x.title, t)); if (n > 0) x.nth = n; }
   // several facts of the record already agree, so the words of the subject only rank these
   if (ask.placed) for (const x of fit) x.known = true;
-  return { papers: order(fit, ask, topic ? groups : []), read, failed, groups, seen: all.length, total, exact: fit.some((x) => x.exact) };
+  return { papers: earliestFirst(order(fit, ask, topic ? groups : []), ask), read, failed, groups, seen: all.length, total, exact: fit.some((x) => x.exact) };
 }
 
 const names = (a) => (!a?.length ? 'Authors not listed' : a.length <= 3 ? a.join(', ') : `${a.slice(0, 3).join(', ')} et al.`);

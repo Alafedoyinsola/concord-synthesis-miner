@@ -339,3 +339,11 @@ test('the model is asked for the paper, not for its DOI', async () => {
   assert.equal(plainAsk('Find papers on BERT'), 'Find papers on BERT');
   assert.equal(askedFacts({ authors: ['A', 'B', 'C', 'D'] }, 'Who are the authors of the paper that introduced BERT?'), 'authors are A, B, C, D');
 });
+
+test('of two named papers a year apart, the earlier one introduced the thing', async () => {
+  const { earliestFirst } = await import('../src/academic/search.js');
+  const mali = { title: 'Mali', known: true, year: 2013, cites: 10000 }, jinek = { title: 'Jinek', known: true, year: 2012, cites: 20000 }, old = { title: 'Old', known: true, year: 2009, cites: 20000 }, small = { title: 'Small', known: true, year: 2012, cites: 1200 };
+  assert.equal(earliestFirst([mali, jinek], { first: true })[0].title, 'Jinek');
+  assert.equal(earliestFirst([mali, old, small], { first: true })[0].title, 'Mali');
+  assert.equal(earliestFirst([mali, jinek], { first: false })[0].title, 'Mali');
+});
