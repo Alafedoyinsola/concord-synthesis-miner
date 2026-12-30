@@ -976,5 +976,12 @@ test('studies given by their numbers are combined by arithmetic', async () => {
   assert.deepEqual(m.map((x) => [x.n, x.effect]), [[1200, -0.2], [300, 0.1]]);
   assert.match(answerNumbered('', m).answer, /effect = −0\.140; direction: negative, but the studies disagree in sign/);
   assert.deepEqual(numberedStudies('Does a trial with n=500 and another with n=600 show that aspirin works?'), []);
-  assert.deepEqual(numberedStudies('A n=100 RR=0.8; B n=200 RR=0.9: pooled?'), []);
+  const v = (x) => numberedStudies(x).map((s) => [s.name, s.n, s.effect]);
+  assert.deepEqual(v('Synthesize: Study A (n=120, effect size 0.30), Study B (n=300, effect size 0.10) and Study C (n=80, effect size -0.20). What is the sample-weighted mean effect?'), [['Study A', 120, 0.3], ['Study B', 300, 0.1], ['Study C', 80, -0.2]]);
+  assert.deepEqual(v('Three trials of drug X: Trial 1: n = 50, SMD = 0.8. Trial 2: n = 150, SMD = 0.4. Give the pooled effect and total sample.'), [['Trial 1', 50, 0.8], ['Trial 2', 150, 0.4]]);
+  assert.deepEqual(v('Combine these findings on remote work and productivity: A n=100 eff +0.2, B n=200 eff +0.4, C n=300 eff -0.1. Total N and weighted effect?'), [['Study A', 100, 0.2], ['Study B', 200, 0.4], ['Study C', 300, -0.1]]);
+  const rr = numberedStudies('Studies: A(UK 2020 randomised trial) n=400 RR 0.80; B(US 2021 cohort study) n=600 RR 0.90. Total N, sample-weighted effect, direction?');
+  assert.match(answerNumbered('', rr).answer, /^Total N = 1,000; sample-weighted ratio = 0\.860 \(0\.859 .*below 1, a lower risk, the same in both studies/);
+  assert.deepEqual(numberedStudies('Combine the evidence: does n=500 or n=600 with d = 0.4 and a cohort with effect 0.3 of 20% matter?').length % 2, 0);
+  assert.deepEqual(numberedStudies('Synthesise evidence: A n=100 RR 0.8; B n=200 eff 0.3. Total N?'), []);
 });
