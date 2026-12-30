@@ -30,6 +30,20 @@ export function capitalNames(question) {
   return out;
 }
 
+const NATION = /^(?:(?:american|u\.?s\.?|british|english|dutch|belgian|german|french|italian|spanish|swedish|danish|norwegian|finnish|swiss|austrian|canadian|australian|chinese|japanese|korean|indian|european|international)-?)+$/i;
+/** "American National Lung Screening", "Dutch-Belgian NELSON": where a trial ran is not part of its name, unless the rest names nothing. */
+export function withoutNation(ws) {
+  const at = ws.findIndex((w) => !NATION.test(w));
+  const rest = at > 0 ? ws.slice(at) : ws;
+  return rest[0] === 'National' && rest.length > 1 || (rest.length === 1 && /^[A-Z][A-Za-z]*[A-Z\d][A-Za-z\d-]*$/.test(rest[0])) ? rest : ws;
+}
+/** The acronyms a spelled-out trial name may be registered under: "National Lung Screening" (Trial) is NLST. */
+export function initialsOf(name) {
+  const ws = name.split(/[\s-]+/).filter((w) => /^\p{Lu}/u.test(w));
+  const i = ws.map((w) => w[0]).join('');
+  return ws.length >= 3 && ws.every((w) => /\p{Ll}/u.test(w)) ? [`${i}T`, i, `${i}S`] : [];
+}
+
 /** { cochrane, trials } named in a question; `trials` holds names such as "Medical Research Council" or "PREDIMED". */
 export function namedSources(question) {
   const q = String(question);
@@ -37,9 +51,10 @@ export function namedSources(question) {
   // "the Women's Health Initiative trial", "the PREDIMED and VITAL studies"
   for (const m of q.matchAll(/((?:\p{Lu}[\p{L}\d'’-]*(?:\s+(?:(?:of|on|for|in|and|&)\s+)?|\s*,\s*))+)(?:randomi[sz]ed\s+|controlled\s+|clinical\s+)*(?:trials?|stud(?:y|ies)|Trials?|Stud(?:y|ies))\b/gu)) {
     for (const part of m[1].trim().split(/\s*,\s*|\s+(?:and|&)\s+/)) {
-      const ws = part.trim().split(/\s+/);
+      let ws = part.trim().split(/\s+/);
       while (ws.length && GENERIC.test(ws[0])) ws.shift();
       while (ws.length && GENERIC.test(ws.at(-1))) ws.pop();
+      ws = withoutNation(ws);
       const name = ws.join(' ').replace(/['’]s?$/, '');
       // one ordinary capitalised word ("Mediterranean studies") names no trial; an acronym does
       if (ws.length > 1 || /^[A-Z][A-Za-z]*[A-Z\d][A-Za-z\d-]*$/.test(name)) out.push(name);
@@ -118,7 +133,8 @@ export async function namedPapers(question, concepts) {
   const topic = concepts.slice(0, 2).map((g) => [...new Set([g[0], ...groupOf(g[0].replace(/ (?:supplement\w*|therapy|treatment|use|intake)$/, '')), ...g.slice(1)])]);
   const registered = async (t, search) => {
     const other = search();
-    const own = pooled.has(t) || !/^[A-Z][A-Za-z]*[A-Z\d][A-Za-z\d -]*$/.test(t) ? [] : await fromRegistry(t, topic).catch((e) => { console.error(`trial registry lookup failed: ${e.message}`); return []; });
+    const ids = pooled.has(t) ? [] : /^[A-Z][A-Za-z]*[A-Z\d][A-Za-z\d -]*$/.test(t) && !initialsOf(t).length ? [t] : initialsOf(t);
+    const own = (await Promise.all(ids.map((x) => fromRegistry(x, topic).catch((e) => { console.error(`trial registry lookup failed: ${e.message}`); return []; })))).find((x) => x.length) ?? [];
     return own.length ? own.map((p) => ({ ...p, report: true })) : other;
   };
   const [reviews, ...found] = await Promise.all([

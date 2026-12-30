@@ -885,3 +885,11 @@ test('one search that fails does not lose the others, and counts come from elsew
   const [a, b] = await countCites([{ doi: '10.1/a', cites: 0 }, { doi: '10.1/b', cites: 7 }], async () => new Map([['10.1/a', { cites: 90 }]]));
   assert.deepEqual([a.cites, b.cites], [90, 7]);
 });
+
+test('where a trial ran is dropped from its name, and a spelled-out name is looked up by its initials', async () => {
+  const { initialsOf, namedSources: sources } = await import('../src/named.js');
+  assert.deepEqual(sources('Pull together the American National Lung Screening Trial and the Dutch-Belgian NELSON trial, including the downsides.').trials, ['National Lung Screening', 'NELSON']);
+  assert.deepEqual(sources('What did the Scandinavian Simvastatin Survival Study and the Swedish Mammography trial find?').trials[0], 'Scandinavian Simvastatin Survival');
+  assert.equal(initialsOf('National Lung Screening')[0], 'NLST');
+  assert.deepEqual(initialsOf('NELSON'), []);
+});
