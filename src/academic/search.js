@@ -7,7 +7,7 @@ import { chat, llmEnabled } from '../llm.js';
 import { stem, words } from '../question.js';
 import { arxiv, crossref, parseArxiv, parsePubMed, publicationDetails, pubMed } from '../sources/papers.js';
 import { sentences } from '../synthesis.js';
-import { keyWords, readAsk } from './ask.js';
+import { withoutFacts, keyWords, readAsk } from './ask.js';
 import { introducedAsked, rankIntroduced, sayIntroduced } from './introduced.js';
 
 const KEY = process.env.OPENALEX_API_KEY?.trim() || null;
@@ -65,8 +65,10 @@ export function readPlan(reply) {
     };
   } catch { return null; }
 }
+/** What the model is asked: "What is the DOI of the paper that ..." is put as "Find the paper that ...", which it answers with the paper. */
+export const plainAsk = (q) => { const cut = withoutFacts(String(q)); return cut === String(q) ? q : `Find ${cut.replace(/\?\s*$/, '')}`; };
 const plan = (ask) => (llmEnabled() && (ask.topic || ask.question) ? cached(`acp|${ask.question.toLowerCase()}`, 24 * 3600_000, async () => {
-  const p = readPlan(await chat([{ role: 'system', content: PLAN }, { role: 'user', content: ask.question }], { timeoutMs: 7000, maxTokens: 500, light: true }));
+  const p = readPlan(await chat([{ role: 'system', content: PLAN }, { role: 'user', content: plainAsk(ask.question) }], { timeoutMs: 7000, maxTokens: 500, light: true }));
   if (!p) throw new Error('unreadable plan');
   return p;
 }).catch((err) => { console.error('academic plan failed:', err.message); return null; }) : Promise.resolve(null));
@@ -125,7 +127,7 @@ export const doiFirst = (papers, question) => (/\bDOIs?\b/i.test(question) ? [..
 /** The DOI and first author, said outright when the question asks for them; '' otherwise. */
 export function askedFacts(p, question) {
   const doi = p.doi && /\bDOIs?\b/i.test(question) ? `DOI is ${p.doi}` : '';
-  const first = p.authors?.length && /\b(?:first|lead) authors?\b/i.test(question) ? `first author is ${p.authors[0]}` : '';
+  const first = p.authors?.length && /\b(?:first|lead) authors?\b/i.test(question) ? `first author is ${p.authors[0]}` : p.authors?.length > 3 && p.authors.length <= 15 && /\b(?:who (?:are|were)|list|name|all|full) (?:the |its |all )*(?:full )?authors\b/i.test(question) ? `authors are ${p.authors.join(', ')}` : '';
   return doi || first ? `${doi && first ? `${doi} and its ${first}` : doi || first}` : '';
 }
 

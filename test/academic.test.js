@@ -331,3 +331,11 @@ test('what is asked about a paper is not its subject', async () => {
   assert.equal(withoutFacts('What is the DOI of the paper on penicillin by Fleming?'), 'the paper on penicillin by Fleming?');
   assert.equal(withoutFacts('Find papers on authorship and DOI use'), 'Find papers on authorship and DOI use');
 });
+
+test('the model is asked for the paper, not for its DOI', async () => {
+  const { plainAsk, askedFacts } = await import('../src/academic/search.js');
+  assert.equal(plainAsk('What is the DOI of the paper that introduced CRISPR-Cas9 genome editing?'), 'Find the paper that introduced CRISPR-Cas9 genome editing');
+  assert.equal(plainAsk('Who are the authors of the paper that introduced BERT, and in what year was it published?'), 'Find the paper that introduced BERT');
+  assert.equal(plainAsk('Find papers on BERT'), 'Find papers on BERT');
+  assert.equal(askedFacts({ authors: ['A', 'B', 'C', 'D'] }, 'Who are the authors of the paper that introduced BERT?'), 'authors are A, B, C, D');
+});
