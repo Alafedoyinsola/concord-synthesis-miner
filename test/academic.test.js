@@ -347,3 +347,9 @@ test('of two named papers a year apart, the earlier one introduced the thing', a
   assert.equal(earliestFirst([mali, old, small], { first: true })[0].title, 'Mali');
   assert.equal(earliestFirst([mali, jinek], { first: false })[0].title, 'Mali');
 });
+
+test('a title matches whichever dash it is written with', async () => {
+  const { sameTitle } = await import('../src/academic/search.js');
+  assert.ok(sameTitle('A Programmable Dual-RNA–Guided DNA Endonuclease in Adaptive Bacterial Immunity', 'A programmable dual-RNA-guided DNA endonuclease in adaptive bacterial immunity'));
+  assert.ok(!sameTitle('Cas9-guided editing', 'Cas12-guided editing'));
+});
