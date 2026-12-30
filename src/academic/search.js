@@ -122,6 +122,13 @@ export async function withCounts(papers, look = publicationDetails) {
 /** When DOIs are asked for, papers that have one come first, and the rest only fill a gap. */
 export const doiFirst = (papers, question) => (/\bDOIs?\b/i.test(question) ? [...papers.filter((p) => p.doi || p.known), ...papers.filter((p) => !p.doi && !p.known)] : papers);
 
+/** The DOI and first author, said outright when the question asks for them; '' otherwise. */
+export function askedFacts(p, question) {
+  const doi = p.doi && /\bDOIs?\b/i.test(question) ? `DOI is ${p.doi}` : '';
+  const first = p.authors?.length && /\b(?:first|lead) authors?\b/i.test(question) ? `first author is ${p.authors[0]}` : '';
+  return doi || first ? `${doi && first ? `${doi} and its ${first}` : doi || first}` : '';
+}
+
 /** One entry per paper: the same DOI, or the same title, from two databases is one paper with the fuller record. */
 export function merge(lists) {
   const out = [];
@@ -467,9 +474,12 @@ export async function academicSearch(input) {
   const one = Boolean(ask.doi || ask.pmid || ask.arxiv);
   const total = one ? 1 : Math.max(indexed ?? 0, papers.length);
   const listed = early ? await early : catalogue && first.doi && (one || first.exact) ? await openCitations(first.doi) : '';
-  const short1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
+  const facts = ask.doi ? '' : askedFacts(first, question);
+  const plain1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
+  // the brief gives what was asked, when it fits
+  const short1 = facts && first.exact && facts.length <= 74 ? `Its ${facts}.` : plain1;
   const lead = ask.doi || ask.pmid || ask.arxiv ? `The record is "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${first.authors?.length ? ` The first author is ${first.authors[0]}${first.authors.length > 3 ? `; all authors: ${first.authors.slice(0, 15).join(', ')}` : ''}.` : ''}`
-    : (ask.single || ask.first || first.exact) && first.known ? `The paper is ${first.exact && (ask.title || words(ask.topic).length > 5) ? '' : 'most likely '}"${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${top.length > 1 ? ' Related papers follow it.' : ''}`
+    : (ask.single || ask.first || first.exact) && first.known ? `The paper is ${first.exact && (ask.title || words(ask.topic).length > 5) ? '' : 'most likely '}"${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${facts ? ` Its ${facts}.` : ''}${top.length > 1 ? ' Related papers follow it.' : ''}`
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {

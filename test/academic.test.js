@@ -311,3 +311,13 @@ test('a quoted subject is searched as a subject, and instructions are not part o
 test('the match scope says how each paper met the subject', () => {
   assert.match(sayScope([{ title: 'AlphaFold accuracy', abstract: '' }, { title: 'AlphaFold', abstract: 'its accuracy' }, { title: 'Proteins', abstract: '' }], 'AlphaFold accuracy'), /one has every word of it in the title, one in the title and abstract together, one matches by related wording/);
 });
+
+test('the DOI and first author are said outright when asked for', async () => {
+  const { askedFacts } = await import('../src/academic/search.js');
+  const p = { doi: '10.1/x', authors: ['Ann Bee', 'Cy Dee'] };
+  assert.equal(askedFacts(p, 'Which DOI and first author belong to "T"?'), 'DOI is 10.1/x and its first author is Ann Bee');
+  assert.equal(askedFacts(p, 'What is the DOI of "T"?'), 'DOI is 10.1/x');
+  assert.equal(askedFacts(p, 'Who is the first author of "T"?'), 'first author is Ann Bee');
+  assert.equal(askedFacts(p, 'Find papers on T'), '');
+  assert.equal(askedFacts({ authors: [] }, 'DOI and first author of T'), '');
+});
