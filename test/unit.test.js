@@ -903,3 +903,19 @@ test('a named harm needs a cited source that speaks of it, and harm studies are 
   assert.match(harmsNote('Does it work, including the downsides?', ps), /\[2\] is about them/);
   assert.equal(harmsNote('Does it work?', ps), '');
 });
+
+test('a first heart attack is primary prevention, and harms are looked for on their own', async () => {
+  const { asStudied } = await import('../src/question.js');
+  const { withHarms } = await import('../src/retrieve.js');
+  const q = 'Do statins help prevent a first heart attack, and what are the side effects?';
+  assert.deepEqual(asStudied(q, [['statins'], ['myocardial infarction'], ['adverse effects']]).map((g) => g[0]), ['statins', 'primary prevention']);
+  assert.deepEqual(asStudied('Do statins lower mortality?', [['statins'], ['mortality']]).map((g) => g[0]), ['statins', 'mortality']);
+  const p = (title, cites) => ({ title, cites, year: 2022, abstract: 'a'.repeat(300), kind: 'systematic review or meta-analysis' });
+  const out = withHarms([p('Statins one', 9), p('Statins two', 9)], [p('Adverse events of statins', 300), p('Safety of aspirin', 900)], { concepts: [['statins']] }, 2026);
+  assert.deepEqual(out.map((x) => x.title), ['Statins one', 'Statins two', 'Adverse events of statins']);
+});
+
+test('a hyphen in a title does not hide a part of the question', async () => {
+  const { partsIn } = await import('../src/named.js');
+  assert.equal(partsIn('Reduced Lung-Cancer Mortality with Volume CT Screening in a Randomized Trial', [['ct screening'], ['smokers'], ['lung cancer mortality']]), 2);
+});

@@ -1,6 +1,6 @@
 // Chooses which studies to read: on topic first, then stronger designs, then citations and recency.
 import { UpstreamError } from './http.js';
-import { stem, words } from './question.js';
+import { HARMS_ASKED, stem, words } from './question.js';
 import { namedPapers, namedSources } from './named.js';
 import { arxiv, crossref, europePmc, nistDocument, nistIds, openAlex, publicationDetails, pubMed } from './sources/papers.js';
 
@@ -320,6 +320,18 @@ export async function countCites(papers, look = publicationDetails) {
 /** A search for any wording of a concept whose words all stand in the title, in any order. */
 export const looseTitle = (g) => `(${g.slice(0, 4).map((t) => `(${words(t).map((w) => `TITLE:"${w}"`).join(' AND ')})`).join(' OR ')})`;
 
+const HARM_TITLES = ['adverse events', 'adverse effects', 'side effects', 'safety', 'harms', 'overdiagnosis', 'muscle symptoms', 'intolerance', 'tolerability'];
+/** One or two much-cited reviews of the harms, read beside the evidence of benefit when the question asks for both. */
+export function withHarms(papers, found, ask, now = new Date().getFullYear()) {
+  const about = (p) => HARM_TITLES.some((h) => p.title.toLowerCase().includes(h));
+  const rate = (p) => p.cites / Math.max(2, now - (p.year ?? now - 15) + 1);
+  const good = found.filter((p) => about(p) && p.abstract.length > 200 && p.cites >= 20 && !/^(?:withdrawn|retracted)|\bprotocol\b/i.test(p.title) && coverage(ask.concepts.slice(0, 1), p.title) === 1)
+    .filter((p, i, all) => all.findIndex((x) => sameName(x.title, p.title)) === i).sort((a, b) => rate(b) - rate(a)).slice(0, 2);
+  if (!good.length) return papers;
+  const rest = papers.filter((p) => !good.some((g) => (g.doi && g.doi === p.doi) || sameName(g.title, p.title)));
+  return [...rest.slice(0, 4), ...good, ...rest.slice(4)];
+}
+
 /** The review the field leans on most now, and the leading one of the past three years, read first: an older pooled analysis is often superseded. */
 export function withCurrent(papers, pool, ask, now = new Date().getFullYear()) {
   if (ask.pair || ask.family || ask.aspects?.length || ask.to || !HEALTH_TOPIC.test(ask.question ?? '')) return papers;
@@ -370,6 +382,10 @@ export async function retrieve(asked) {
       return [];
     }
   };
+  const harmful = !HARMS_ASKED.test(ask.question ?? '') || !HEALTH_TOPIC.test(ask.question) || !concepts.length ? Promise.resolve([]) : within(Promise.all([
+    get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 1), 'TITLE')} AND (${HARM_TITLES.map((h) => `TITLE:"${h}"`).join(' OR ')}) AND (${REVIEWS} OR TITLE:"overdiagnosis")`, 15, { cited: true })),
+    get('PubMed', () => pubMed([`${pm(concepts.slice(0, 1), 'ti')} AND (${HARM_TITLES.map((h) => `"${h}"[ti]`).join(' OR ')}) AND (meta-analysis[pt] OR systematic review[pt])`]).then(countCites)),
+  ]).then((r) => r.flat()), 11000).catch(() => []);
   const pool = (await Promise.all([
     get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])${pmYears}`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}${pmYears}`,
       // the same current reviews as below, for when Europe PMC is slow
@@ -448,8 +464,11 @@ export async function retrieve(asked) {
   if (landmarks.length && !ask.pair) best = withLandmarks(best, landmarks, ask);
   if (reviews.length && !ask.pair) best = withReviews(best, reviews, ask);
   best = withCurrent(best, pool, ask);
+  const harms = await harmful;
   // the trials and reviews the question names come first, whatever their age
   const named = await byName;
+  // set in after the named trials, so that both are read
   if (named.length) best = [...named.map((p) => ({ ...p, named: true })), ...best.filter((p) => !named.some((n) => n.url === p.url || (n.doi && n.doi === p.doi)))];
+  if (harms.length) best = withHarms(best, harms, ask);
   return { papers: await withDetails(best.slice(0, MAX_SOURCES), ask.details), read, failed };
 }

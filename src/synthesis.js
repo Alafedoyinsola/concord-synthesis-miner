@@ -4,7 +4,7 @@
 // quotes the studies' own conclusions instead.
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
-import { forAgainst, listedAspects, pairAsked, readQuestion, spellings, topicOnly, treatmentFamily, withoutAspects, withoutTask, withQuantity } from './question.js';
+import { HARMS_ASKED, asStudied, forAgainst, listedAspects, pairAsked, readQuestion, spellings, topicOnly, treatmentFamily, withoutAspects, withoutTask, withQuantity } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { ownUnits } from './units.js';
@@ -75,11 +75,10 @@ const HARM_WORDS = [/over-?\s?diagnos/i, /false[- ]positive/i, /radiation/i, /hy
 /** A named harm ("overdiagnosis") must be spoken of by a source the sentence cites. */
 export const harmsSourced = (body, sources) => HARM_WORDS.every((h) => !h.test(body) || sources.some((p) => h.test(`${p.title} ${p.abstract}`)));
 
-const HARMS_ASKED = /\b(?:downsides?|harms?|risks and benefits|benefits and risks|drawbacks?|side effects|adverse (?:effects|events)|trade-?offs?)\b/i;
 /** The sources given that are about harms, when the question asks for them. */
 export function harmsNote(question, papers) {
   if (!HARMS_ASKED.test(question ?? '')) return '';
-  const on = papers.map((p, i) => (/\b(?:over-?diagnos\w+|harms?|adverse|safety|complications?|false[- ]positives?|risks?)\b/i.test(p.title) ? `[${i + 1}]` : null)).filter(Boolean);
+  const on = papers.map((p, i) => (/\b(?:over-?diagnos\w+|harms?|adverse|safety|side[- ]effects?|symptoms|intolerance|tolerability|complications?|false[- ]positives?)\b/i.test(p.title) ? `[${i + 1}]` : null)).filter(Boolean);
   return `\n(The question asks for the downsides too: give each one a source states, with its figure, in one or two sentences of their own${on.length ? `; ${on.join(', ')} ${on.length > 1 ? 'are' : 'is'} about them` : ''}. Ascribe a downside only to the study whose abstract reports it.)`;
 }
 
@@ -261,7 +260,8 @@ async function plan(ask) {
       { role: 'system', content: 'Turn a research question into literature-search concepts. Reply with JSON only: {"concepts":[["term","synonym",...],...]}. Use 1 to 4 concepts, only those a relevant paper MUST be about. A disease or condition the question names is always a concept of its own, apart from what is measured about it (severity, duration, risk). The first concept is the thing studied (the device, material, drug, intervention, exposure or population the question is about), most specific first; a condition that is varied (temperature, dose, load) comes after it, with the wordings titles use for its effect (\'temperature-dependent\', \'high temperature\'). An outcome and its synonyms (longevity, mortality, lifespan) are ONE concept. Give each 1 to 6 short lower-case terms or synonyms as used in paper titles. Include the abbreviated wording titles use for a long name (\'sglt2 inhibitors\' for sodium-glucose cotransporter 2 inhibitors), and the name research uses for an everyday one (\'omega-3 fatty acids\', \'omega-3\' and \'fish oil\' for omega-3 fish-oil supplements; \'work time reduction\' for a shorter work week). A synonym must mean the same as the whole term: never a broader single word (for workplace productivity: \'employee productivity\' or \'job performance\', never \'performance\' or \'efficiency\'). Never use a symbol as a term: name the quantity as titles do (\'on-resistance\' for R_DS(on), \'switching loss\' for E_on and E_off), and give each separately measured quantity its own concept. Leave out words about the task itself, such as studies, evidence, summarise, effect, arguments for and against. Aspects the question only lists to consider (safety, cost, environmental impact, economic viability, limitations) are NOT concepts: a paper on the main topic covers them, so leave them out. Then add "papers": up to 3 exact titles of the best-known papers that directly study this very question, only ones you are sure exist, best first, or [] if unsure: {"concepts":[...],"papers":["..."]}.' },
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 850, light: true });
-    const all = withoutTwins(splitMeasure(ask.question, inWords(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length)))).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
+    let all = withoutTwins(splitMeasure(ask.question, inWords(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length)))).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
+    all = asStudied(ask.question, all);
     const family = treatmentFamily(ask.question, all);
     if (family) return { ...ask, family: true, aspects: family.kinds, known: planPapers(out), concepts: [family.condition], terms: [family.condition[0]] };
     const pair = pairAsked(ask.question, all);

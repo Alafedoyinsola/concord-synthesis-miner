@@ -109,6 +109,9 @@ async function fromRegistry(name, topic) {
   return (await pubMed([`${best.pmid}[uid]`], 1)).filter((p) => p.abstract).map((p) => ({ ...p, cites: best.cites }));
 }
 
+/** How many parts of the question a title names, "lung-cancer mortality" being the same as "lung cancer mortality". */
+export const partsIn = (title, groups) => { const s = title.toLowerCase().replace(/-/g, ' '); return groups.filter((g) => g.some((t) => s.includes(t.toLowerCase().replace(/-/g, ' ')))).length; };
+
 /** The papers of the named sources, most central first; empty when the question names none. */
 export async function namedPapers(question, concepts) {
   const named = namedSources(question);
@@ -152,7 +155,7 @@ export async function namedPapers(question, concepts) {
   for (let i = 0; i < trials.length; i++) {
     const t = trials[i].toLowerCase();
     // its own report names it in the title or is the most cited paper that names it
-    const own = found[i].filter((p) => p.report || usable(p) && (pooled.has(trials[i]) ? /meta/.test(p.kind) || POOLED.test(`${p.title} ${p.abstract}`) : !/review|meta/.test(p.kind)) && onTopic(p) && main(p, trials[i])).map((p) => ({ p, v: (p.title.toLowerCase().includes(t) ? 1 : 0) + inTitle(p) + Math.log10(1 + p.cites) + (p.kind === 'randomised trial' ? 1 : 0) - (SIDE.test(p.title) ? 3 : 0) })).sort((a, b) => b.v - a.v);
+    const own = found[i].filter((p) => p.report || usable(p) && (pooled.has(trials[i]) ? /meta/.test(p.kind) || POOLED.test(`${p.title} ${p.abstract}`) : !/review|meta/.test(p.kind)) && onTopic(p) && main(p, trials[i])).map((p) => ({ p, v: (p.title.toLowerCase().includes(t) ? 0.7 : 0) + partsIn(p.title, [...topic, ...concepts.slice(2)]) + Math.log10(1 + p.cites) + (p.kind === 'randomised trial' ? 1 : 0) - (SIDE.test(p.title) ? 3 : 0) })).sort((a, b) => b.v - a.v);
     out.push(...own.slice(0, trials.length > 1 ? 1 : 2).map((x) => x.p));
   }
   // a Cochrane review is updated under new authors: the newest on the topic, and the most cited

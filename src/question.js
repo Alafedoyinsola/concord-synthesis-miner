@@ -186,3 +186,18 @@ export function withQuantity(group) {
   // the searches that take one term per concept use the first: the quantity finds more than the change in it
   return [...new Set([...quantity.sort((a, b) => b.endsWith('s') - a.endsWith('s')), ...group])].slice(0, 9);
 }
+
+/** Whether the question asks for the harms beside the benefit. */
+export const HARMS_ASKED = /\b(?:downsides?|harms?|risks and benefits|benefits and risks|drawbacks?|side[- ]effects?|adverse (?:effects?|events?)|trade-?offs?)\b/i;
+const HARM_TERM = /^(?:\w+ )?(?:side[- ]effects?|adverse (?:effects?|events?|reactions?)|harms?|safety|downsides?|risks|complications?|tolerability)$/i;
+const FIRST = /\bfirst(?:-ever|[- ]time)? (?:heart attacks?|myocardial infarctions?|strokes?|(?:cardiovascular|cardiac|coronary|heart) events?)\b|\bprimary prevention\b/i;
+/**
+ * The plan's concepts put as the studies put them. Preventing a "first heart attack" is "primary prevention" in
+ * every title on it, and harms have reviews of their own, so asking for both in one paper finds neither.
+ */
+export function asStudied(question, concepts) {
+  const c = HARMS_ASKED.test(question) && concepts.length > 2 ? concepts.filter((g, i) => !i || !HARM_TERM.test(g[0])) : concepts;
+  if (!FIRST.test(question) || c.length < 2 || c.some((g) => g.includes('primary prevention'))) return c;
+  const at = c.findIndex((g, i) => i && g.some((t) => /heart attack|infarction|stroke|cardi|coronary|prevent/i.test(t)));
+  return at < 0 ? c : c.filter((g, i) => i === at || !g.some((t) => /prevent|heart attack|infarction|cardiovascular/i.test(t)) || !i).map((g) => (g === c[at] ? ['primary prevention', 'without cardiovascular disease', 'without prior cardiovascular disease'] : g));
+}
