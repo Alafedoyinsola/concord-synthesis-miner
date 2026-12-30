@@ -1106,3 +1106,10 @@ test('studies set side by side are primary ones on the whole subject, when there
   assert.deepEqual(mostDirect(q, [a, mill], 3), [a, mill]);
   assert.deepEqual(mostDirect('Compare two randomized trials', [mill, rev], 2), [mill, rev]);
 });
+
+test('an excerpt carries the meaning of abbreviations explained only elsewhere in the abstract', async () => {
+  const { meanings } = await import('../src/synthesis.js');
+  const abstract = 'Scenarios use multistage freeze desalination (FD) with membrane distillation (MD). The indirect FD process and MD were tested by the EPA.';
+  assert.equal(meanings('The indirect FD process and MD were tested by the EPA.', abstract), ' [Abbreviations: FD = freeze desalination; MD = membrane distillation]');
+  assert.equal(meanings(abstract, abstract), '');
+});
