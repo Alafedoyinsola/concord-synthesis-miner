@@ -1014,3 +1014,14 @@ test('trials that the sources name are found', async () => {
   assert.deepEqual(trialsNamedIn(papers, ['COAPT', 'MITRA-FR']), ['RESHAPE-HF2']);
   assert.deepEqual(trialsNamedIn([{ title: 'Exercise for depression', abstract: 'Trials used the PHQ-9 and HAM-D.' }], []).includes('PHQ-9'), false);
 });
+
+test('a design paper or a follow-up does not stand for the main report of a trial', async () => {
+  const { chiefs, aboutSubject } = await import('../src/named.js');
+  const design = { title: 'Randomized investigation of the MitraClip device: Design and rationale of the RESHAPE-HF2 trial', year: 2024, cites: 14 };
+  const result = { title: 'Transcatheter Valve Repair in Heart Failure with Moderate to Severe Mitral Regurgitation', year: 2024, cites: 255 };
+  assert.deepEqual(chiefs([design, result], 'RESHAPE-HF2', 2026), [result]);
+  assert.deepEqual(chiefs([design], 'RESHAPE-HF2', 2026), []);
+  const topic = [['transcatheter edge-to-edge mitral-valve repair'], ['secondary mitral regurgitation']];
+  assert.ok(aboutSubject({ title: 'Transcatheter Mitral-Valve Repair in Patients with Heart Failure', cites: 2466, abstract: '' }, topic, 'COAPT'));
+  assert.ok(!aboutSubject({ title: 'Effects of Intensive Glucose Lowering in Type 2 Diabetes', cites: 5000, abstract: '' }, [['intensive blood pressure control'], ['cardiovascular events']], 'ACCORD'));
+});

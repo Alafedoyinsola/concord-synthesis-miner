@@ -84,6 +84,9 @@ export const aboutSubject = (p, topic, name = '') => {
   const names = (s, g) => { const hay = new Set(split(s)); return (g ?? []).some((t) => { const ws = split(t); return ws.length > 0 && ws.filter((w) => hay.has(w)).length / ws.length > 0.6; }); };
   // a name of two words in capitals belongs to one trial, so its chief report may word the subject its own way
   const loose = /^[A-Z]{2,}[- ][A-Z]{2,}/.test(name) && topic.some((g) => names(`${p.title} ${p.abstract}`, g.flatMap((t) => t.split(/[\s-]+/).filter((w) => w.length > 6))));
+  // a trial's own much-cited report may leave a word or two of a long name out of its title
+  const half = (s, g) => { const hay = new Set(split(s)); return (g ?? []).some((t) => { const ws = [...new Set(split(t))].filter((w) => w.length > 2); return ws.length > 2 && ws.filter((w) => hay.has(w)).length / ws.length > 0.6; }); };
+  if (p.cites >= 1000 && half(p.title, topic[0])) return true;
   return names(p.title, topic[0]) || names(p.title, topic[1]) && names(`${p.title} ${p.abstract}`, (topic[0] ?? []).flatMap((t) => [t, ...t.split(/[\s-]+/).filter((w) => w.length > 7)])) || (p.cites >= 1000 && (loose || names(p.abstract, topic[0])));
 };
 
@@ -91,7 +94,7 @@ export const aboutSubject = (p, topic, name = '') => {
 export const chief = (p, name, now = new Date().getFullYear()) => p.cites >= 300 || (p.year >= now - 2 && p.title.toLowerCase().includes(name.toLowerCase()));
 
 /** Of a trial's papers its chief report; for a trial of the last three years one cited a hundred times will do, when none is cited more. */
-export const chiefs = (papers, name, now = new Date().getFullYear()) => { const strict = papers.filter((p) => chief(p, name, now)); return strict.length ? strict : papers.filter((p) => p.year >= now - 3 && p.cites >= 100); };
+export const chiefs = (papers, name, now = new Date().getFullYear()) => { const real = papers.filter((p) => !SIDE.test(p.title)); const strict = real.filter((p) => chief(p, name, now)); const big = strict.filter((p) => p.cites >= 300); if (big.length) return big; const fresh = real.filter((p) => p.year >= now - 3 && p.cites >= 100); return fresh.length ? fresh : strict; };
 
 /** The registry entry a trial's name stands for: that very name, the largest trial when several share it. */
 export function trialOf(studies, name) {
