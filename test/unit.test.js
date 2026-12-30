@@ -941,3 +941,15 @@ test('whether an effect exists is not answered with whether it is worth doing', 
   assert.match(openingNote('What do the SPRINT and ACCORD trials show about blood pressure?'), /not a yes-or-no/);
   assert.equal(openingNote('Should healthy adults take aspirin to prevent heart attacks?'), '');
 });
+
+test('the main trial goes ahead of small papers, and an opening keeps its claim without the unproven figure', async () => {
+  const { mainTrialFirst } = await import('../src/retrieve.js');
+  const { withOpening } = await import('../src/synthesis.js');
+  const p = (title, kind, cites, year) => ({ title, kind, cites, year, abstract: title });
+  const ask = { question: 'Does aspirin prevent a first heart attack in elderly?', concepts: [['aspirin'], ['elderly']] };
+  const small = p('Aspirin in the elderly: a note', 'review', 20, 2022), big = p('Aspirin in the healthy elderly', 'randomised trial', 1258, 2018), rev = p('Aspirin elderly review', 'systematic review or meta-analysis', 900, 2022);
+  assert.deepEqual(mainTrialFirst([small, big], ask).map((x) => x.cites), [1258, 20]);
+  assert.deepEqual(mainTrialFirst([rev, small, big], ask).map((x) => x.cites), [900, 1258, 20]);
+  const c = withOpening({ text: 'One study found this [1]. Another did not [2].', kept: 2, lostOpening: true, dropped: ['No, aspirin does not prevent a first heart attack in older adults (HR 0.91, 0.8 to 1.1) [1].'] });
+  assert.match(c.text, /^No, aspirin does not prevent a first heart attack in older adults \[1\]\[2\]\. One study/);
+});

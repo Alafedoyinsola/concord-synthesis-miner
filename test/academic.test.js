@@ -321,3 +321,13 @@ test('the DOI and first author are said outright when asked for', async () => {
   assert.equal(askedFacts(p, 'Find papers on T'), '');
   assert.equal(askedFacts({ authors: [] }, 'DOI and first author of T'), '');
 });
+
+test('what is asked about a paper is not its subject', async () => {
+  const { withoutFacts, readAsk } = await import('../src/academic/ask.js');
+  const q = 'Who is the first author of the 1953 Nature paper on the structure of DNA, and what is its DOI?';
+  assert.equal(withoutFacts(q), 'the 1953 Nature paper on the structure of DNA?');
+  const a = readAsk(q);
+  assert.equal(a.topic, 'structure of DNA'); assert.equal(a.journal, 'Nature'); assert.equal(a.from, 1953);
+  assert.equal(withoutFacts('What is the DOI of the paper on penicillin by Fleming?'), 'the paper on penicillin by Fleming?');
+  assert.equal(withoutFacts('Find papers on authorship and DOI use'), 'Find papers on authorship and DOI use');
+});

@@ -20,7 +20,7 @@ const bare = (doi) => doi?.replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, '').toLow
 
 const work = (a) => ({
   title: text(a.title), year: a.publication_year ?? null, date: a.publication_date ?? null, cites: a.cited_by_count ?? null, abstract: text(unInvert(a.abstract_inverted_index)).replace(/^abstract:?\s*/i, ''),
-  type: a.type ?? '', doi: bare(a.doi), journal: text(a.primary_location?.source?.display_name) || null, repository: a.primary_location?.source?.type === 'repository',
+  type: a.type ?? '', doi: bare(a.doi), journal: text(a.primary_location?.source?.display_name).replace(/^(.{15,}?)\/Proceedings\b.*$/, '$1') || null, repository: a.primary_location?.source?.type === 'repository',
   authors: (a.authorships ?? []).map((x) => text(x.author?.display_name)).filter(Boolean), oa: a.open_access?.is_oa ?? null, oaUrl: a.open_access?.oa_url ?? null, retracted: Boolean(a.is_retracted),
   pmid: a.ids?.pmid?.match(/\d+$/)?.[0] ?? null, url: a.doi ?? a.id, via: 'OpenAlex',
 });

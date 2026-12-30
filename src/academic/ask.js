@@ -146,6 +146,13 @@ export const quotedTitle = (q) => [...q.matchAll(/["“]([^"”]{12,300})["”]/
 /** "literature for "X"", "papers on "X"": the quotation marks hold a subject, not one paper's title. */
 export const quotedSubject = (q) => /\b(?:literature|papers|articles|studies|publications|research|works)\b[^"“”.?]{0,60}\b(?:on|about|regarding|concerning|covering|for|into)\s+["“]/i.test(q);
 
+/** "Who is the first author of the 1953 Nature paper on X, and what is its DOI?" -> "the 1953 Nature paper on X": what is asked about it is not its subject. */
+export const withoutFacts = (q) => {
+  const FACT = '(?:(?:first|lead|senior|last|corresponding|main)\\s+)?(?:authors?|dois?|title|journal|venue|year|publication (?:year|date)|citation counts?)';
+  const cut = q.replace(new RegExp(`^\\s*(?:who|what|which)\\s+(?:is|are|was|were)\\s+(?:the\\s+)?${FACT}(?:\\s*(?:,|and|,\\s*and)\\s*(?:the\\s+)?${FACT})*\\s+(?:of|for)\\s+(?=\\S+\\s+\\S+\\s+\\S)`, 'i'), '');
+  return cut === q ? q : cut.replace(/,?\s+and\s+(?:who|what|which|when|where|in (?:what|which))\b[^.?]{0,60}\b(?:its|it|the (?:doi|title|authors?|journal|year))\b[^.?]{0,30}(?=[.?]?\s*$)/i, '');
+};
+
 export function readAsk(question, now = new Date().getFullYear()) {
   const q = String(question).replace(/\s+/g, ' ').trim();
   const author = authorIn(q), journal = journalIn(q);
@@ -154,7 +161,7 @@ export function readAsk(question, now = new Date().getFullYear()) {
   const title = quoted && quotedSubject(q) && words(quoted).length < 9 ? null : quoted;
   // "Electrochemistry bibliography check: cite ..." announces the task
   const bare = q.replace(/^(?:[\w-]+\s+){0,4}(?:bibliography|citation|reference|literature|source)s?\s+(?:check|request|task|query|lookup|search|verification)\s*:\s*(?=\S+\s+\S)/i, '');
-  const topic = quoted ?? topicOf(bare.replace(/,?\s+(?:and|then)\s+(?:list|show|give|return|provide|report|present|summari[sz]e)\s+(?:me\s+)?(?:the\s+)?(?:first|top|main|key|best|resulting)?\s*(?:\w+\s+)?(?:results?|hits|matches|ones|findings)\b/i, ' '), { author, journal, coauthors });
+  const topic = quoted ?? topicOf(withoutFacts(bare).replace(/,?\s+(?:and|then)\s+(?:list|show|give|return|provide|report|present|summari[sz]e)\s+(?:me\s+)?(?:the\s+)?(?:first|top|main|key|best|resulting)?\s*(?:\w+\s+)?(?:results?|hits|matches|ones|findings)\b/i, ' '), { author, journal, coauthors });
   const span = years(q, now);
   const n = q.match(new RegExp(`\\b(?:top|find|list|give(?: me)?|show(?: me)?|name|cite|least|to|recommend|suggest|the|provide|return|identify|need|want|for)?\\s*${N}\\s+(?:(?!years?|months?|decades?)[\\w-]+\\s+){0,5}?${PAPER}\\b`, 'i'));
   // an author with the journal or the one year points at one paper

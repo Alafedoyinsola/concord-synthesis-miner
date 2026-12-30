@@ -332,6 +332,18 @@ export function withHarms(papers, found, ask, now = new Date().getFullYear()) {
   return [...rest.slice(0, 4), ...good, ...rest.slice(4)];
 }
 
+/** The main trial of the very question (many times more cited than what stands before it) goes ahead of small or new papers. */
+export function mainTrialFirst(papers, ask, now = new Date().getFullYear()) {
+  if (ask.pair || ask.family || ask.latest || !HEALTH_TOPIC.test(ask.question ?? '')) return papers;
+  const rate = (p) => (p.cites ?? 0) / Math.max(1, now - (p.year ?? now - 15) + 1);
+  const at = papers.findIndex((p) => p.kind === 'randomised trial' && p.cites >= 300 && !MARKERS.test(p.title) && coverage(ask.concepts, `${p.title} ${p.abstract}`) === 1);
+  if (at < 1) return papers;
+  const t = papers[at];
+  const small = (p) => !p.named && p.cites < 100 && rate(p) * 5 < rate(t);
+  const to = papers.findIndex(small);
+  return to < 0 || to >= at ? papers : [...papers.slice(0, to), t, ...papers.slice(to).filter((p) => p !== t)];
+}
+
 /** The review the field leans on most now, and the leading one of the past three years, read first: an older pooled analysis is often superseded. */
 export function withCurrent(papers, pool, ask, now = new Date().getFullYear()) {
   if (ask.pair || ask.family || ask.aspects?.length || ask.to || !HEALTH_TOPIC.test(ask.question ?? '')) return papers;
@@ -463,7 +475,7 @@ export async function retrieve(asked) {
   if (!ask.aspects?.length && !ask.pair && best.length) best = everyPart(best, pool, ask);
   if (landmarks.length && !ask.pair) best = withLandmarks(best, landmarks, ask);
   if (reviews.length && !ask.pair) best = withReviews(best, reviews, ask);
-  best = withCurrent(best, pool, ask);
+  best = mainTrialFirst(withCurrent(best, pool, ask), ask);
   const harms = await harmful;
   // the trials and reviews the question names come first, whatever their age
   const named = await byName;

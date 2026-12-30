@@ -158,7 +158,9 @@ export const needsCorrection = (c) => c.dropped.length > 0 && (c.lostOpening || 
  * put back resting on the sources the sentences after it cite. One with a figure of its own stays out.
  */
 export function withOpening(c) {
-  const first = c.dropped[0];
+  let first = c.dropped[0];
+  // a figure the check could not confirm goes, and the statement before it stays: "No, aspirin does not ... in older adults (HR 0.9)"
+  if (c.lostOpening && first && /[\d[\]]/.test(first)) first = first.match(/^([^\d[\]()]{40,}?)\s*(?:\(|\[|[,;:–—]\s)/)?.[1] ?? first;
   const from = [...cited(c.text)].sort((a, b) => a - b).slice(0, 5);
   if (!c.lostOpening || !first || /[\d[\]]/.test(first) || first.length < 40 || first.length > 400 || from.length < 2) return c;
   return { ...c, text: `${first.replace(/[.\s]+$/, '')} ${from.map((n) => `[${n}]`).join('')}. ${c.text}`, kept: c.kept + 1, dropped: c.dropped.slice(1), lostOpening: false };
