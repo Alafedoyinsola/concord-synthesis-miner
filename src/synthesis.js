@@ -4,6 +4,7 @@
 // quotes the studies' own conclusions instead.
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
+import { answerNumbered, numberedStudies } from './pooled.js';
 import { HARMS_ASKED, asStudied, forAgainst, listedAspects, pairAsked, readQuestion, spellings, topicOnly, treatmentFamily, withoutAspects, withoutTask, withQuantity } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
@@ -400,6 +401,12 @@ async function build(input) {
   if (hits.length) {
     const r = await answerHits(question, hits);
     console.log(JSON.stringify({ rs: clip(question, 1000), sources: r.source_count, by: 'hits', ms: Date.now() - t0 }));
+    return r;
+  }
+  const numbered = numberedStudies(question);
+  if (numbered.length > 1) {
+    const r = answerNumbered(question, numbered);
+    console.log(JSON.stringify({ rs: clip(question, 1000), sources: 0, by: 'calculated', ms: Date.now() - t0 }));
     return r;
   }
   const given = givenStudies(question);

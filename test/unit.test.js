@@ -962,3 +962,19 @@ test('an opening that denies the effect does not begin with Yes', async () => {
   assert.match(agreeingOpening('Yes, the drug works [1].', q), /^Yes/);
   assert.match(agreeingOpening('Yes, it does not work [1].', 'Does aspirin not work?'), /^Yes/);
 });
+
+test('studies given by their numbers are combined by arithmetic', async () => {
+  const { numberedStudies, answerNumbered } = await import('../src/pooled.js');
+  const q = 'Synthesise evidence on four-day work weeks and burnout (effect = burnout score). Studies: A(Brazil 2021 randomised trial) n=180 eff +0.34; B(Spain 2022 cohort study) n=800 eff +0.51; C(Spain 2018 cohort study) n=180 eff +0.64. Total N, sample-weighted effect, direction?';
+  const s = numberedStudies(q);
+  assert.deepEqual(s.map((x) => [x.name, x.n, x.effect]), [['Study A', 180, 0.34], ['Study B', 800, 0.51], ['Study C', 180, 0.64]]);
+  assert.equal(s[0].about, 'Brazil 2021 randomised trial');
+  const r = answerNumbered(q, s);
+  assert.match(r.answer, /^Total N = 1,160; sample-weighted effect = \+0\.504; direction: positive, and the same in all 3/);
+  assert.match(r.answer, /a higher burnout score, which for this outcome is worse/);
+  const m = numberedStudies('Pool these. Studies: Lee 2019 (RCT): N=1,200, d = -0.20; Kim 2020 (cohort): N=300, d = 0.10. What is the weighted effect?');
+  assert.deepEqual(m.map((x) => [x.n, x.effect]), [[1200, -0.2], [300, 0.1]]);
+  assert.match(answerNumbered('', m).answer, /effect = −0\.140; direction: negative, but the studies disagree in sign/);
+  assert.deepEqual(numberedStudies('Does a trial with n=500 and another with n=600 show that aspirin works?'), []);
+  assert.deepEqual(numberedStudies('A n=100 RR=0.8; B n=200 RR=0.9: pooled?'), []);
+});
