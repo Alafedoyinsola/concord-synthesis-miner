@@ -179,7 +179,7 @@ export function order(papers, ask, groups, now = new Date().getFullYear()) {
     const cites = p.cites ?? 0, age = Math.max(1, now - (p.year ?? now) + 1);
     const fame = Math.log10(1 + cites), pace = Math.log10(1 + cites / age);
     const place = p.places.reduce((n, i) => n + 1 / (4 + i), 0);
-    let n = inTitle * 3 + inAll * 2.5 + place * 4 + pace * 1.3 - (/^(?:book|book-chapter|report|dissertation|other)$/.test(p.type ?? '') ? 1.5 : 0) - (p.journal ? 0 : 0.8) + (p.abstract ? 0.3 : -1.2) + (p.known ? (ask.first || ask.single ? 6 : 2) : 0);
+    let n = inTitle * 3 + inAll * 2.5 + place * 4 + pace * 1.3 - (/^(?:book|book-chapter|report|dissertation|other)$/.test(p.type ?? '') ? 1.5 : 0) - (p.journal ? 0 : 0.8) + (p.abstract ? 0.3 : -1.2) + (p.known ? (ask.first || ask.single ? 6 - 1.5 * (p.nth ?? 0) : 2) : 0);
     if (own.length > 2) n += together(ask.topic, `${p.title}. ${p.abstract ?? ''}`) * 3 + together(ask.topic, p.title);
     if (ask.first) n += fame * 1.1;
     if (ask.latest && !ask.first) n += Math.max(0, 3 - (now - (p.year ?? 0))) * 0.6;
@@ -302,6 +302,8 @@ export async function find(ask) {
   const may = await withCounts(all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted)));
   // without the model's wordings only single words are matched, so a pair of them must stand together
   const fit = topic && !g?.wordings.length ? withPair(may, topic) : may;
+  // the model names its surest title first
+  for (const x of fit) if (x.known && !x.exact) { const n = (g?.titles ?? []).findIndex((t) => sameTitle(x.title, t)); if (n > 0) x.nth = n; }
   // several facts of the record already agree, so the words of the subject only rank these
   if (ask.placed) for (const x of fit) x.known = true;
   return { papers: order(fit, ask, topic ? groups : []), read, failed, groups, seen: all.length, total, exact: fit.some((x) => x.exact) };
@@ -479,7 +481,7 @@ export async function academicSearch(input) {
   const facts = ask.doi ? '' : askedFacts(first, question);
   const plain1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
   // the brief gives what was asked, when it fits
-  const brief1 = `${facts.replace(' and its first author is ', '; first author ').replace(/^(DOI|first author) is /, (m, w) => `${w === 'DOI' ? w : 'First author'} `)}.`;
+  const brief1 = `${facts.replace(' and its first author is ', '; first author ').replace(/^(DOI|first author) is /, (m, w) => `${w === 'DOI' ? w : 'First author'} `).replace(/^a(?=uthors are )/, 'A')}.`;
   const short1 = facts && (first.exact || ask.single) && brief1.length <= 79 ? brief1 : plain1;
   // one paper is asked about, and one stands far above the rest: that is the one meant
   const meant = Boolean(facts && ask.single && !ask.asked && (first.cites ?? 0) >= 100 && (first.cites ?? 0) >= 3 * Math.max(0, ...top.slice(1).map((p) => p.cites ?? 0)));
