@@ -1041,3 +1041,9 @@ test('an uncited named trial is restored even when it shares a figure with the t
   const out = withNamedResults('COAPT found fewer admissions (0.53, 95% CI 0.40-0.70) [1]. A review gave 0.62 (0.48-0.79) [1].', papers, [['repair'], ['heart failure']]);
   assert.match(out, /RESHAPE-HF2 report \(2024\) states: "[^"]*0\.64/); assert.ok(!/COAPT report/.test(out));
 });
+
+test('a short synonym inside a trial name does not hide the trial', async () => {
+  const { isTopic } = await import('../src/named.js');
+  assert.ok(!isTopic('RESHAPE-HF2', [['heart failure', 'hf']])); assert.ok(!isTopic('DAPA-HF', [['heart failure', 'hf']]));
+  assert.ok(isTopic('GLP-1', [['glp-1 receptor agonists']])); assert.ok(isTopic('HF', [['heart failure', 'hf']]));
+});

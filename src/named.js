@@ -121,12 +121,15 @@ async function fromRegistry(name, topic) {
 /** How many parts of the question a title names, "lung-cancer mortality" being the same as "lung cancer mortality". */
 export const partsIn = (title, groups) => { const s = title.toLowerCase().replace(/-/g, ' '); return groups.filter((g) => g.some((t) => s.includes(t.toLowerCase().replace(/-/g, ' ')))).length; };
 
+/** Is this name only the topic itself? A short synonym inside a name does not make it so: "hf" is in RESHAPE-HF2. */
+export const isTopic = (t, concepts) => { const n = t.toLowerCase(); return concepts.some((g) => g.some((x) => x.includes(n) || (x.length > 4 ? n.includes(x) : n === x))); };
+
 /** The papers of the named sources, most central first; empty when the question names none. */
 export async function namedPapers(question, concepts) {
   const named = namedSources(question);
   const { cochrane } = named;
   // "GLP-1 studies" are studies of the topic, not a study by that name
-  const trials = named.trials.filter((t) => !concepts.some((g) => g.some((x) => x.includes(t.toLowerCase()) || t.toLowerCase().includes(x))));
+  const trials = named.trials.filter((t) => !isTopic(t, concepts));
   if (!cochrane && !trials.length) return [];
   const find = async (q, n = 10, backup = null) => {
     const failed = (name) => (e) => { console.error(`named source search in ${name} failed: ${e.message}`); return null; };
