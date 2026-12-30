@@ -9,6 +9,8 @@ import { doiIn, pmidIn, quotedSubject, quotedTitle } from './ask.js';
 const text = (s) => String(s ?? '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 const PREFIX = /^\s*(?:retracted(?: article)?|withdrawn|removed|retraction)\s*[:.]\s*/i;
 export const plainTitle = (t) => text(t).replace(PREFIX, '').replace(/[.\s]+$/, '');
+/** Is this the notice, not the paper ("RETRACTION: ...", "Correction to: ...")? */
+export const isNotice = (t) => /^\s*(?:retraction|withdrawal|correction|corrigendum|erratum|expression of concern)(?:\s+(?:note|notice|statement))?(?:\s+(?:to|for|of))?\s*[:.–—-]\s*\S/i.test(text(t));
 const norm = (t) => words(plainTitle(t)).join(' ');
 // a title cut at its subtitle is still that title, when it is long enough to be no coincidence
 const same = (a, b) => { const [x, y] = [norm(a), norm(b)]; return x === y || (Math.min(x.length, y.length) > 40 && (x.startsWith(`${y} `) || y.startsWith(`${x} `))); };
@@ -22,6 +24,8 @@ export function statusAsked(question) {
   if (!doi && !pmid && quotedSubject(question)) return null;
   const q = [title, doi].filter(Boolean).reduce((s, x) => { const i = s.toLowerCase().indexOf(x.toLowerCase()); return i < 0 ? s : `${s.slice(0, i)} it ${s.slice(i + x.length)}`; }, question);
   const asks = /\b(?:publication|retraction|editorial|current|correction|integrity|bibliographic) status\b|\bstatus of\b[^?]*\b(?:retract|correct|withdraw)|\b(?:has|have|had|was|were|is|are|been|unchanged|whether|if|or|still)\b[^.?]{0,60}\b(?:retracted|corrected|withdrawn)\b|\bexpressions? of concern\b/i.test(q);
+  // "report its journal, DOI and any retraction or correction notice": the paper first, then its status
+  if (/\b(?:any|whether|its)\b[^.?]{0,50}\b(?:retractions?|corrections?|errat(?:um|a)|expressions? of concern)\b/i.test(q)) return { doi, pmid, title };
   // asking for the notice itself is another request
   return asks && !/\b(?:find|give|provide|return|identify)\b[^.?]{0,60}\bnotice\b/i.test(q) ? { doi, pmid, title } : null;
 }
@@ -97,7 +101,9 @@ export function misfiled(noticeTitle, paperTitle) {
 export function gather(records, asked) {
   const byId = (r) => (asked.doi && r.doi === asked.doi) || (asked.pmid && r.pmid === asked.pmid);
   const title = asked.title ?? records.find(byId)?.title;
-  const own = records.filter((r) => byId(r) || (title && same(r.title, title)));
+  const all = records.filter((r) => byId(r) || (title && same(r.title, title)));
+  // the notice carries the paper's title too, and is not a copy of the paper
+  const own = all.some((r) => !isNotice(r.title)) ? all.filter((r) => !isNotice(r.title)) : all;
   const seen = new Map();
   for (const r of own) for (const n of r.notices) {
     const k = `${n.sort}|${n.doi ?? ''}`;
@@ -110,6 +116,19 @@ export function gather(records, asked) {
   const once = notices.filter((n, _, all) => !(n.via === 'Crossref' && n.doi && all.some((x) => x !== n && x.doi === n.doi && x.via !== 'Crossref')));
   const papers = [...new Map(own.map((r) => [r.doi ?? r.pmid, { ...r, flagged: own.some((x) => (x.doi ?? x.pmid) === (r.doi ?? r.pmid) && x.notices.some((n) => n.sort === 'retraction')), pmid: r.pmid ?? own.find((x) => x.doi === r.doi && x.pmid)?.pmid ?? null }])).values()];
   return { papers, notices: once, records: own };
+}
+
+/** What a retraction notice gives as its grounds: up to two of its own sentences, or null. */
+export function groundsOf(notice) {
+  const s = String(notice ?? '').replace(/\s+/g, ' ').split(/(?<=[a-z)]\.)\s+(?=[A-Z])/).map((x) => x.trim())
+    .filter((x) => x.length > 40 && x.length < 420 && /\b(?:concerns?|unreliable|issues?|implausible|errors?|duplicat\w*|plagiari\w*|overlap\w*|manipulat\w*|fabricat\w*|falsif\w*|irreproducib\w*|similar version|compromised|inconsisten\w*|peer review|ethic\w*)\b/i.test(x));
+  return s.length ? s.slice(-2).join(' ') : null;
+}
+async function reasonIn(doi) {
+  const r = await getJson('OpenAlex', `https://api.openalex.org/works/doi:${encodeURIComponent(doi)}?select=abstract_inverted_index`, { timeoutMs: 5000, attempts: 1 });
+  const at = [];
+  for (const [w, places] of Object.entries(r?.abstract_inverted_index ?? {})) for (const i of places) at[i] = w;
+  return groundsOf(at.join(' '));
 }
 
 export async function readStatus(asked) {
@@ -134,6 +153,8 @@ export async function readStatus(asked) {
       n.title = text(m?.message?.title?.[0]) || null;
       n.other = Boolean(n.title && misfiled(n.title, r.papers[0].title));
     }));
+    const gone = r.notices.find((n) => n.sort === 'retraction' && n.doi && !r.papers.some((p) => p.doi === n.doi));
+    if (gone) gone.why = await reasonIn(gone.doi).catch(() => null);
     return { ...r, failed: [...new Set(failed)] };
   });
 }
@@ -168,6 +189,8 @@ export function sayStatus({ papers, notices, failed, records }) {
   const date = String(m.date ?? '').split('-').length === 3 ? inWords(m.date) : null;
   if (m.authors.length) out.push(`Publication record: ${m.authors.length === 1 ? 'author' : `${m.authors.length} authors`}: ${names(m.authors)}. Venue: ${[m.journal, m.place].filter(Boolean).join(' ') || 'not stated'}. ${date ? `Published ${date}` : `Published in ${m.year ?? 'a year not stated'}`}${m.publisher ? ` by ${m.publisher}` : ''}.`);
   if (real.length) out.push([...real].sort((a, b) => Number(b.sort === main) - Number(a.sort === main)).map(tell).join(' '));
+  const why = real.find((n) => n.why)?.why;
+  if (why) out.push(`The retraction notice gives as grounds: "${clip(why, 520)}"`);
   if (main === 'retraction') out.push('For a review, it should be excluded or reported as retracted, not counted as evidence.');
   for (const n of notices.filter((x) => x.other)) out.push(`Crossref also ties a ${n.sort} (DOI ${n.doi}) to it, but that notice is titled "${clip(n.title, 170)}", so it appears to concern a different paper.`);
   const twins = papers.filter((p) => p !== paper && p.doi !== paper.doi && !p.flagged);

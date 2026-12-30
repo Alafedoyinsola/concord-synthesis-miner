@@ -361,3 +361,17 @@ test('of one author and year, the far better known paper is the one meant', asyn
   assert.equal(r[0].title, 'Molecular structure'); assert.ok(r[0].known); assert.equal(r.length, 3);
   assert.equal(earliestFirst([a, c], { single: true })[0].title, 'Genetical implications');
 });
+
+test('a paper is reported before the notice that retracts it', async () => {
+  const { statusAsked, isNotice, gather, groundsOf } = await import('../src/academic/status.js');
+  const { earliestFirst } = await import('../src/academic/search.js');
+  const t = 'Amelioration of Conditions and Symptoms Through Spiritual Energy Therapy: Randomized Controlled Trial';
+  assert.equal(statusAsked(`Find "${t}" by Trivedi and colleagues (2025) and report its journal, DOI and any retraction or correction notice.`)?.title, t);
+  assert.equal(statusAsked(`Find the retraction notice for "${t}"`), null);
+  assert.equal(statusAsked(`Find "${t}" and report its journal and DOI`), null);
+  assert.ok(isNotice(`RETRACTION: ${t}`)); assert.ok(isNotice('Correction to: A study of cells')); assert.ok(!isNotice(`RETRACTED: ${t}`)); assert.ok(!isNotice('Correction of anaemia in kidney disease'));
+  const g = gather([{ via: 'Crossref', doi: '10.1/n', title: `RETRACTION: ${t}`, notices: [{ sort: 'retraction', doi: null, via: 'Crossref' }] }, { via: 'Crossref', doi: '10.1/p', title: `RETRACTED: ${t}`, notices: [{ sort: 'retraction', doi: '10.1/n', via: 'Crossref' }] }], { title: t });
+  assert.deepEqual(g.papers.map((p) => p.doi), ['10.1/p']); assert.equal(g.notices[0].doi, '10.1/n');
+  assert.equal(earliestFirst([{ title: `RETRACTION: ${t}`, year: 2026 }, { title: t, year: 2025 }], {})[0].title, t);
+  assert.match(groundsOf('The article has been retracted by agreement. Issues regarding the control group remain unresolved. The conclusions are unreliable. The authors disagree with the retraction.'), /control group remain/);
+});

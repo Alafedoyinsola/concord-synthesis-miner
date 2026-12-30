@@ -1,7 +1,7 @@
 // ACADEMIC_SEARCH_GENERAL: finds published papers. Every paper returned is a record read from a database
 // at request time; a title a language model remembers is used only as something to look up.
 import { answerRecord, recordAsked } from './record.js';
-import { answerStatus, noticesOn, statusAsked } from './status.js';
+import { answerStatus, isNotice, noticesOn, statusAsked } from './status.js';
 import { cached, clip, getJson, getText, InputError, UpstreamError } from '../http.js';
 import { chat, llmEnabled } from '../llm.js';
 import { stem, words } from '../question.js';
@@ -133,7 +133,9 @@ export function askedFacts(p, question) {
 }
 
 /** Asked who introduced something, of two named papers a year apart and about as much cited the earlier one is it. */
-export function earliestFirst(papers, ask) {
+export function earliestFirst(all, ask) {
+  // a retraction or correction notice repeats the paper's title: the paper comes before it
+  const papers = ask.notice || !isNotice(all[0]?.title) ? all : [...all.filter((p) => !isNotice(p.title)), ...all.filter((p) => isNotice(p.title))];
   const top = papers[0];
   if (ask.latest || !top?.year || top.exact) return papers;
   // of one author's papers of one year, the one cited many times more is the one people mean
