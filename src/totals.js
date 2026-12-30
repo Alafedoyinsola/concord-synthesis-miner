@@ -23,6 +23,19 @@ export function enrolledIn(abstract) {
   return of ? int(of[1]) + int(of[2]) : null;
 }
 
+/** Trials the sources themselves name ("COAPT, MITRA-FR and RESHAPE-HF2") that are not yet among the ones read by name, most often named first. */
+export function trialsNamedIn(papers, have = []) {
+  const plain = (s) => s.toLowerCase().replace(/[^a-z\d]/g, '');
+  const seen = new Map();
+  for (const p of papers) {
+    const text = `${p.title}. ${p.abstract ?? ''}`;
+    const here = new Set([...text.matchAll(/(?<![\p{L}\d-])[A-Z][A-Za-z]*[A-Z][A-Za-z]*(?:-[A-Z][A-Za-z]*\d*|-\d+|\d)+(?![\p{L}\d-])|(?<![\p{L}\d-])[A-Z]{5,}(?=(?:\s*,\s*[A-Z][\w-]+)*(?:\s*,?\s*(?:and|&)\s+[A-Z][\w-]+)?\s+(?:trials?|stud(?:y|ies)))/gu)].map((m) => m[0]));
+    for (const n of here) if (new RegExp(`${n}\\b[^.]{0,60}\\btrials?\\b|\\btrials?\\b[^.]{0,60}\\b${n}\\b`).test(text)) seen.set(n, (seen.get(n) ?? 0) + 1);
+  }
+  const known = have.map(plain);
+  return [...seen].filter(([n]) => !known.includes(plain(n)) && !/^(?:NT-|HbA|SARS|COVID|SGLT|GLP|HFrEF|HFpEF|PCSK|PD-|IL-|TNF|CTLA|HER|BRCA|KCCQ|NCT|SF-|EQ-|PHQ|GAD|HDRS|MADRS|HOMA|CKD-)/i.test(n)).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 2);
+}
+
 /** The line that adds the trials up, citing each; '' when fewer than two of them state a number. */
 export function sayTotal(used) {
   const trials = used.map((p, i) => ({ p, at: i + 1 })).filter((x) => x.p.trial && x.p.kind === 'randomised trial').map((x) => ({ ...x, n: enrolledIn(x.p.abstract) })).filter((x) => x.n);
