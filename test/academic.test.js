@@ -353,3 +353,11 @@ test('a title matches whichever dash it is written with', async () => {
   assert.ok(sameTitle('A Programmable Dual-RNA–Guided DNA Endonuclease in Adaptive Bacterial Immunity', 'A programmable dual-RNA-guided DNA endonuclease in adaptive bacterial immunity'));
   assert.ok(!sameTitle('Cas9-guided editing', 'Cas12-guided editing'));
 });
+
+test('of one author and year, the far better known paper is the one meant', async () => {
+  const { earliestFirst } = await import('../src/academic/search.js');
+  const a = { title: 'Genetical implications', known: true, year: 1953, cites: 3170, authors: ['Watson'] }, b = { title: 'Molecular structure', year: 1953, cites: 20188, authors: ['Watson'] }, c = { ...b, title: 'Other', authors: ['Else'] };
+  const r = earliestFirst([a, c, b], { single: true });
+  assert.equal(r[0].title, 'Molecular structure'); assert.ok(r[0].known); assert.equal(r.length, 3);
+  assert.equal(earliestFirst([a, c], { single: true })[0].title, 'Genetical implications');
+});

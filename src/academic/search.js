@@ -135,7 +135,11 @@ export function askedFacts(p, question) {
 /** Asked who introduced something, of two named papers a year apart and about as much cited the earlier one is it. */
 export function earliestFirst(papers, ask) {
   const top = papers[0];
-  if (!ask.first || ask.latest || !top?.known || top.exact || !top.year) return papers;
+  if (ask.latest || !top?.year || top.exact) return papers;
+  // of one author's papers of one year, the one cited many times more is the one people mean
+  const main = ask.first || ask.single ? papers.slice(1, 6).filter((p) => p.year === top.year && (p.cites ?? 0) >= 1000 && p.cites >= 4 * (top.cites ?? 0) && p.authors?.[0] && p.authors[0] === top.authors?.[0]).sort((a, b) => b.cites - a.cites)[0] : null;
+  if (main) return [main, ...papers.filter((p) => p !== main)].map((p) => (p === main && top.known ? { ...p, known: true } : p));
+  if (!ask.first || !top.known) return papers;
   const sooner = papers.filter((p) => p !== top && p.known && p.year && top.year - p.year === 1 && (p.cites ?? 0) >= 1000 && (p.cites ?? 0) * 2 >= (top.cites ?? 0)).sort((a, b) => b.cites - a.cites)[0];
   return sooner ? [sooner, ...papers.filter((p) => p !== sooner)] : papers;
 }
