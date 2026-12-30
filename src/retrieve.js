@@ -1,4 +1,5 @@
 // Chooses which studies to read: on topic first, then stronger designs, then citations and recency.
+import { overviewAsked, overviews, withOverviews } from './overview.js';
 import { UpstreamError } from './http.js';
 import { HARMS_ASKED, stem, words } from './question.js';
 import { namedPapers, namedSources } from './named.js';
@@ -374,6 +375,9 @@ const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) =
 
 export async function retrieve(asked) {
   // studies the question names are looked up beside the main search, not after it, and even while that database rests
+  // (health questions have searches of their own for reviews and trials)
+  const broad = !HEALTH_TOPIC.test(asked.question ?? '') && overviewAsked(asked.question);
+  const wide = broad ? within(overviews(broad, asked.concepts), 7000).catch((e) => { console.error(`overview search left out: ${e.message}`); return []; }) : [];
   const byName = asked.question ? within(namedPapers(asked.trials?.length ? `${asked.question} (${asked.trials.map((t) => `${t} trial`).join(', ')})` : asked.question, asked.concepts), 13000).catch((e) => { console.error(`named sources left out: ${e.message}`); return []; }) : Promise.resolve([]);
   const placed = withoutPlace(asked);
   const ask = wantsTrials(placed) && placed.concepts.length > 1 ? { ...placed, concepts: placed.concepts.map((g, i) => (i === 1 ? widerOutcome(g) : g)) } : placed;
@@ -476,6 +480,7 @@ export async function retrieve(asked) {
   if (landmarks.length && !ask.pair) best = withLandmarks(best, landmarks, ask);
   if (reviews.length && !ask.pair) best = withReviews(best, reviews, ask);
   best = mainTrialFirst(withCurrent(best, pool, ask), ask);
+  if (broad) best = withOverviews(best, (await wide).filter((p) => (!ask.from || p.year >= ask.from) && (!ask.to || p.year <= ask.to)));
   const harms = await harmful;
   // the trials and reviews the question names come first, whatever their age
   const named = await byName;

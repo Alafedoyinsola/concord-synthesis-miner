@@ -1113,3 +1113,25 @@ test('an excerpt carries the meaning of abbreviations explained only elsewhere i
   assert.equal(meanings('The indirect FD process and MD were tested by the EPA.', abstract), ' [Abbreviations: FD = freeze desalination; MD = membrane distillation]');
   assert.equal(meanings(abstract, abstract), '');
 });
+
+test('a raised exponent in a source is read as one, and the draft may write it either way', async () => {
+  const { europePmc } = await import('../src/sources/papers.js'); const { checkDraft } = await import('../src/synthesis.js');
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ resultList: { result: [{ title: 'Exponent paper', pubYear: '2025', abstractText: 'It threatens food systems<sup>1</sup>, damages are small<sup>3,4</sup>. Production declines 5.5 × 10<sup>14</sup> kcal per 1 °C on 3 m<sup>2</sup> at p = 2 × 10<sup>-5</sup>.' }] } }));
+  let p; try { [p] = await europePmc('exponent test'); } finally { globalThis.fetch = real; }
+  assert.equal(p.abstract, 'It threatens food systems, damages are small. Production declines 5.5 × 10^14 kcal per 1 °C on 3 m2 at p = 2 × 10^-5.');
+  for (const n of ['10¹⁴', '10^14']) assert.equal(checkDraft(`Production declines 5.5 × ${n} kcal per 1 °C [1].`, [p]).kept, 1);
+  assert.equal(checkDraft('Production declines 5.5 × 10¹² kcal per 1 °C [1].', [p]).kept, 0);
+});
+test('a broad question on an impact is met with papers titled for the whole of it', async () => {
+  const { overviewAsked, overviewQuery, withOverviews } = await import('../src/overview.js');
+  const asked = overviewAsked('Can you summarize the impact of climate change on global agriculture?');
+  assert.deepEqual(asked, { cause: 'climate change', affected: 'agriculture', world: true });
+  assert.equal(overviewAsked('What are the effects of noise on birds?').world, false); assert.equal(overviewAsked('Does zinc shorten colds?'), null);
+  const q = overviewQuery(asked, [['climate change', 'global warming'], ['global agriculture', 'crop yields']]);
+  assert.match(q, /TITLE:"impacts of climate change"/); assert.match(q, /TITLE:"agriculture" OR .*TITLE:"crop yields"/); assert.match(q, /AND \(TITLE:"global"/); assert.ok(!/"global warming"/.test(q));
+  const p = (title, kind = 'study') => ({ title, kind, abstract: 'x'.repeat(300) });
+  const [a, b, c] = [p('Impacts on agriculture'), p('Impacts on crops'), p('Biochar')];
+  assert.deepEqual(withOverviews([c, b], [a, p('A global dataset of impacts'), p('Impacts on crops', 'preprint'), b]), [a, b, c]);
+  assert.deepEqual(withOverviews([c], [a]), [c]);
+});
