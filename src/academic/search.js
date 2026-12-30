@@ -477,7 +477,8 @@ export async function academicSearch(input) {
   const facts = ask.doi ? '' : askedFacts(first, question);
   const plain1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
   // the brief gives what was asked, when it fits
-  const short1 = facts && first.exact && facts.length <= 74 ? `Its ${facts}.` : plain1;
+  const brief1 = `${facts.replace(' and its first author is ', '; first author ').replace(/^(DOI|first author) is /, (m, w) => `${w === 'DOI' ? w : 'First author'} `)}.`;
+  const short1 = facts && first.exact && brief1.length <= 79 ? brief1 : plain1;
   const lead = ask.doi || ask.pmid || ask.arxiv ? `The record is "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${first.authors?.length ? ` The first author is ${first.authors[0]}${first.authors.length > 3 ? `; all authors: ${first.authors.slice(0, 15).join(', ')}` : ''}.` : ''}`
     : (ask.single || ask.first || first.exact) && first.known ? `The paper is ${first.exact && (ask.title || words(ask.topic).length > 5) ? '' : 'most likely '}"${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${facts ? ` Its ${facts}.` : ''}${top.length > 1 ? ' Related papers follow it.' : ''}`
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
