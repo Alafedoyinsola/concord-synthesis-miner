@@ -87,6 +87,13 @@ const YES_NO = /(?:^|[.?!:,]\s+|\b(?:and|whether)\s+)(?:is|are|do|does|did|can|c
 export const plainOpening = (text, question) => (!question || YES_NO.test(question) ? text
   : text.replace(/^\s*(?:yes|no|not for most people|not routinely)\s*[:,;.–—-]+\s*(\p{L})/iu, (_, c) => c.toUpperCase()));
 
+/** "Yes, the evidence does not show ..." contradicts itself: a denial of the effect asked about opens with "No". */
+export function agreeingOpening(text, question) {
+  if (!text || /\b(?:not|no|never|fail\w*|without)\b|n['’]t\b/i.test(String(question ?? '').split('?')[0])) return text;
+  const m = text.match(/^\s*yes\s*[,:;.–—-]+\s*([^.;]{0,90}?)\b(?:(?:do|does|did|has|have|is|are|was|were) not|cannot|no (?:clear|significant|consistent|convincing|good|reliable)|not (?:clearly|significantly))\b/i);
+  return !m || /\b(?:reduc|lower|prevent|improv|increas|rais|decreas|slow|cut|caus|help|benefit|but|although|though|while)\w*/i.test(m[1]) ? text : text.replace(/^\s*yes\b/i, 'No');
+}
+
 /** The sentence of a trial's abstract that gives its effect on the outcome asked about, with its interval; null when none does. */
 export function mainResult(p, concepts) {
   const plain = (s) => s.toLowerCase().replace(/\b(?:deaths?|died|dying|fatal)\b/g, 'mortality').replace(/-/g, ' ');
@@ -113,7 +120,7 @@ export function withNamedResults(text, papers, concepts) {
 export function openingNote(question) {
   const q = String(question ?? '');
   if (/\b(?:should|worth|recommend\w*|routinely|advis\w+)\b/i.test(q)) return '';
-  if (/^\s*(?:do|does|did|can|could|will)\b[^?]*\b(?:reduces?|lowers?|cuts?|prevents?|improves?|increases?|raises?|decreases?|slows?|speeds?|causes?|affects?)\b/i.test(q)) return '\n(This asks whether an effect exists, not whether the thing is worth doing: open by saying whether the sources show that effect ("Yes, ..." when the trials or reviews show it), and give harms after it. Do not open with "Not routinely" or "Not for most people".)';
+  if (/^\s*(?:do|does|did|can|could|will)\b[^?]*\b(?:reduces?|lowers?|cuts?|prevents?|improves?|increases?|raises?|decreases?|slows?|speeds?|causes?|affects?)\b/i.test(q)) return '\n(This asks whether an effect exists, not whether the thing is worth doing: open by saying whether the sources show that effect ("Yes, ..." only when the trials or reviews show it, "No, ..." when they do not), and give harms after it. Do not open with "Not routinely" or "Not for most people".)';
   return YES_NO.test(q) ? '' : '\n(This is not a yes-or-no question: open with the main finding, not with a verdict such as "Not for most people".)';
 }
 
@@ -136,7 +143,7 @@ export function checkDraft(draft, papers, question = '') {
     const at = cuts.find((i) => i >= 60 && !open(s.slice(0, i)) && /\d/.test(s.slice(0, i).replace(/\[[\d\s,–-]+\]/g, '')) && !/^(?:while|whereas|although|though|if|when|because|since|unlike|despite)\b/i.test(s) && passes(s.slice(0, i)));
     return at ? `${s.slice(0, at)}.` : null;
   };
-  for (const raw of noSuperlative(plainOpening(tidy(draft), question), papers).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
+  for (const raw of noSuperlative(agreeingOpening(plainOpening(tidy(draft), question), question), papers).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
     const line = [];
     for (const s of sentences(raw)) {
       const ok = passes(s);

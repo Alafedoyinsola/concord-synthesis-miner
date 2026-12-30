@@ -953,3 +953,12 @@ test('the main trial goes ahead of small papers, and an opening keeps its claim 
   const c = withOpening({ text: 'One study found this [1]. Another did not [2].', kept: 2, lostOpening: true, dropped: ['No, aspirin does not prevent a first heart attack in older adults (HR 0.91, 0.8 to 1.1) [1].'] });
   assert.match(c.text, /^No, aspirin does not prevent a first heart attack in older adults \[1\]\[2\]\. One study/);
 });
+
+test('an opening that denies the effect does not begin with Yes', async () => {
+  const { agreeingOpening } = await import('../src/synthesis.js');
+  const q = 'Does aspirin prevent a first heart attack in older adults?';
+  assert.match(agreeingOpening('Yes, the evidence does not show a clear preventive effect [1].', q), /^No, the evidence does not show/);
+  assert.match(agreeingOpening('Yes, it reduces events but does not lower mortality [1].', q), /^Yes, it reduces/);
+  assert.match(agreeingOpening('Yes, the drug works [1].', q), /^Yes/);
+  assert.match(agreeingOpening('Yes, it does not work [1].', 'Does aspirin not work?'), /^Yes/);
+});

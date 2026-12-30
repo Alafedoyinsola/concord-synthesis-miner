@@ -478,14 +478,16 @@ export async function academicSearch(input) {
   const plain1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
   // the brief gives what was asked, when it fits
   const brief1 = `${facts.replace(' and its first author is ', '; first author ').replace(/^(DOI|first author) is /, (m, w) => `${w === 'DOI' ? w : 'First author'} `)}.`;
-  const short1 = facts && first.exact && brief1.length <= 79 ? brief1 : plain1;
+  const short1 = facts && (first.exact || ask.single) && brief1.length <= 79 ? brief1 : plain1;
+  // one paper is asked about, and one stands far above the rest: that is the one meant
+  const meant = Boolean(facts && ask.single && !ask.asked && (first.cites ?? 0) >= 100 && (first.cites ?? 0) >= 3 * Math.max(0, ...top.slice(1).map((p) => p.cites ?? 0)));
   const lead = ask.doi || ask.pmid || ask.arxiv ? `The record is "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${first.authors?.length ? ` The first author is ${first.authors[0]}${first.authors.length > 3 ? `; all authors: ${first.authors.slice(0, 15).join(', ')}` : ''}.` : ''}`
-    : (ask.single || ask.first || first.exact) && first.known ? `The paper is ${first.exact && (ask.title || words(ask.topic).length > 5) ? '' : 'most likely '}"${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${facts ? ` Its ${facts}.` : ''}${top.length > 1 ? ' Related papers follow it.' : ''}`
+    : ((ask.single || ask.first || first.exact) && first.known) || meant ? `The paper is ${first.exact && (ask.title || words(ask.topic).length > 5) ? '' : 'most likely '}"${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${facts ? ` Its ${facts}.` : ''}${top.length > 1 ? ' Related papers follow it.' : ''}`
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
     answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${top.length > 1 && ask.topic && /\bmatch(?:ing)? scope\b|\bscope of (?:the )?match|\brelevance (?:notes?|scope)\b/i.test(question) ? sayScope(top, ask.topic) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
-    source_count: top.length, sources: top.map(link), brief: one || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
+    source_count: top.length, sources: top.map(link), brief: one || meant || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),
   };
