@@ -30,7 +30,7 @@ export function trialsNamedIn(papers, have = []) {
   for (const p of papers) {
     const text = `${p.title}. ${p.abstract ?? ''}`;
     const here = new Set([...text.matchAll(/(?<![\p{L}\d-])[A-Z][A-Za-z]*[A-Z][A-Za-z]*(?:-[A-Z][A-Za-z]*\d*|-\d+|\d)+(?![\p{L}\d-])|(?<![\p{L}\d-])[A-Z]{5,}(?=(?:\s*,\s*[A-Z][\w-]+)*(?:\s*,?\s*(?:and|&)\s+[A-Z][\w-]+)?\s+(?:trials?|stud(?:y|ies)))/gu)].map((m) => m[0]));
-    for (const n of here) if (new RegExp(`${n}\\b[^.]{0,60}\\btrials?\\b|\\btrials?\\b[^.]{0,60}\\b${n}\\b`).test(text)) seen.set(n, (seen.get(n) ?? 0) + 1);
+    for (const n of here) if (/[A-Z]{3,}\w*-[A-Z]+\d*$/.test(n) && new RegExp(`\\b(?:insights? from|results? (?:from|of)|in|of|and|,)\\s+(?:the\\s+)?${n}`, 'i').test(p.title) || new RegExp(`${n}\\b[^.]{0,60}\\btrials?\\b|\\btrials?\\b[^.]{0,60}\\b${n}\\b`).test(text)) seen.set(n, (seen.get(n) ?? 0) + 1);
   }
   const known = have.map(plain);
   return [...seen].filter(([n]) => !known.includes(plain(n)) && !/^(?:NT-|HbA|SARS|COVID|SGLT|GLP|HFrEF|HFpEF|PCSK|PD-|IL-|TNF|CTLA|HER|BRCA|KCCQ|NCT|SF-|EQ-|PHQ|GAD|HDRS|MADRS|HOMA|CKD-)/i.test(n)).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 2);

@@ -1012,6 +1012,7 @@ test('trials that the sources name are found', async () => {
   const { trialsNamedIn } = await import('../src/totals.js');
   const papers = [{ title: 'Repair versus medical therapy: a meta-analysis', abstract: 'Three trials (COAPT, MITRA-FR and RESHAPE-HF2) with NT-proBNP and SGLT2 data in HFrEF were pooled.' }, { title: 'Reconciling the COAPT and RESHAPE-HF2 trials', abstract: '' }];
   assert.deepEqual(trialsNamedIn(papers, ['COAPT', 'MITRA-FR']), ['RESHAPE-HF2']);
+  assert.deepEqual(trialsNamedIn([{ title: 'Hospitalization of Patients Treated With MitraClip: Insights From RESHAPE-HF2', abstract: '' }], []), ['RESHAPE-HF2']);
   assert.deepEqual(trialsNamedIn([{ title: 'Exercise for depression', abstract: 'Trials used the PHQ-9 and HAM-D.' }], []).includes('PHQ-9'), false);
 });
 
