@@ -36,10 +36,15 @@ export function trialsNamedIn(papers, have = []) {
   return [...seen].filter(([n]) => !known.includes(plain(n)) && !/^(?:NT-|HbA|SARS|COVID|SGLT|GLP|HFrEF|HFpEF|PCSK|PD-|IL-|TNF|CTLA|HER|BRCA|KCCQ|NCT|SF-|EQ-|PHQ|GAD|HDRS|MADRS|HOMA|CKD-)/i.test(n)).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 2);
 }
 
+/** A term with its narrower wordings loosened, as registries write it: "secondary mitral regurgitation" is also "mitral regurgitation". */
+export const wider = (g) => [...new Set(g.slice(0, 4).flatMap((t) => [t, t.replace(/\b(?:edge-to-edge|secondary|functional|severe|chronic|acute|symptomatic|advanced|early|minimally invasive)\s+/gi, '').trim()]))].filter((t) => t.length > 2).slice(0, 7);
+/** Is the paper about the subject, in its own wording: most words of one of the subject's names are there. */
+export const onSubject = (g, text) => { const split = (s) => s.toLowerCase().match(/[\p{L}\d]+/gu) ?? []; const hay = new Set(split(text)); return wider(g ?? []).some((t) => { const ws = split(t); return ws.length > 0 && ws.every((w) => hay.has(w)); }); };
+
 /** The registered randomised trials of a narrow question, largest first, by their short names; [] when the field is wide or the registry is silent. */
 export async function registeredTrials(concepts) {
   if (concepts.length < 2) return [];
-  const say = (g) => g.slice(0, 5).map((t) => t.replace(/[()]/g, ' ')).join(' OR ');
+  const say = (g) => wider(g).map((t) => t.replace(/[()]/g, ' ')).join(' OR ');
   const r = await getJson('ClinicalTrials.gov', `https://clinicaltrials.gov/api/v2/studies?pageSize=60&countTotal=true&fields=NCTId,Acronym,EnrollmentCount,ReferencePMID&query.intr=${encodeURIComponent(say(concepts[0]))}&query.cond=${encodeURIComponent(say(concepts[1]))}&filter.advanced=${encodeURIComponent('AREA[DesignAllocation]RANDOMIZED AND AREA[OverallStatus](COMPLETED OR ACTIVE_NOT_RECRUITING OR UNKNOWN OR TERMINATED)')}&sort=EnrollmentCount:desc`, { timeoutMs: 5000, attempts: 1 }).catch(() => null);
   return shortNames(r);
 }

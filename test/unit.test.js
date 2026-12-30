@@ -1025,3 +1025,10 @@ test('a design paper or a follow-up does not stand for the main report of a tria
   assert.ok(aboutSubject({ title: 'Transcatheter Mitral-Valve Repair in Patients with Heart Failure', cites: 2466, abstract: '' }, topic, 'COAPT'));
   assert.ok(!aboutSubject({ title: 'Effects of Intensive Glucose Lowering in Type 2 Diabetes', cites: 5000, abstract: '' }, [['intensive blood pressure control'], ['cardiovascular events']], 'ACCORD'));
 });
+
+test('a trial is matched to the subject in its own wording', async () => {
+  const { onSubject, wider } = await import('../src/totals.js');
+  assert.ok(wider(['transcatheter edge-to-edge mitral valve repair']).includes('transcatheter mitral valve repair'));
+  assert.ok(onSubject(['secondary mitral regurgitation'], 'patients with heart failure and functional mitral regurgitation'));
+  assert.ok(!onSubject(['secondary mitral regurgitation'], 'patients with aortic stenosis'));
+});

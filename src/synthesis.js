@@ -4,7 +4,7 @@
 // quotes the studies' own conclusions instead.
 import { clip, InputError } from './http.js';
 import { chat, llmEnabled, llmModel } from './llm.js';
-import { registeredTrials, sayTotal, totalAsked, trialsNamedIn, withPmids } from './totals.js';
+import { onSubject, registeredTrials, sayTotal, totalAsked, trialsNamedIn, withPmids } from './totals.js';
 import { namedPapers } from './named.js';
 import { answerNumbered, numberedStudies } from './pooled.js';
 import { HARMS_ASKED, asStudied, forAgainst, listedAspects, pairAsked, readQuestion, spellings, topicOnly, treatmentFamily, withoutAspects, withoutTask, withQuantity } from './question.js';
@@ -453,7 +453,7 @@ async function build(input) {
     const plain = (x) => x.toLowerCase().replace(/[^a-z\d]/g, '');
     const names = have.length < 4 ? [...new Set([...(await registry), ...trialsNamedIn(papers, [...have, ...ask.trials])])].filter((n) => !have.some((h) => plain(h) === plain(n))).slice(0, 3) : [];
     if (names.length) {
-      const more = (await namedPapers(`${question} (${names.map((n) => `${n} trial`).join(', ')})`, ask.concepts).catch(() => [])).filter((p) => p.trial && names.includes(p.trial) && p.kind === 'randomised trial' && coverage(ask.concepts.slice(1, 2), `${p.title} ${p.abstract}`) === 1 && !papers.some((x) => x.url === p.url && x.trial));
+      const more = (await namedPapers(`${question} (${names.map((n) => `${n} trial`).join(', ')})`, ask.concepts).catch(() => [])).filter((p) => p.trial && names.includes(p.trial) && p.kind === 'randomised trial' && onSubject(ask.concepts[1] ?? ask.concepts[0], `${p.title} ${p.abstract}`) && !papers.some((x) => x.url === p.url && x.trial));
       const at = papers.filter((p) => p.named).length;
       const rest = papers.filter((p) => !more.some((m) => m.url === p.url || (m.doi && m.doi === p.doi)));
       if (more.length) papers = [...rest.slice(0, at), ...more.map((p) => ({ ...p, named: true })), ...rest.slice(at)];

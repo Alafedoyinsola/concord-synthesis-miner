@@ -91,7 +91,7 @@ const KIND = {
 };
 const isPreprint = (p) => p.type === 'preprint' || p.via === 'arXiv' || p.repository || /\b(?:arxiv|biorxiv|medrxiv|ssrn|research square|preprints?)\b/i.test(p.journal ?? '');
 // a conference's one-page abstracts are neither reviewed nor papers
-const isMeetingAbstract = (p) => /\bmeeting abstracts?\b|\babstracts of\b|\bconference abstracts?\b/i.test(p.journal ?? '');
+const isMeetingAbstract = (p) => /^10\.2172\//.test(p.doi ?? '') || /\b(?:review meeting|annual meeting|poster(?: session)?)\b/i.test(p.journal ?? '') || /^this (?:poster|presentation)\b/i.test(p.abstract ?? '') || /\bmeeting abstracts?\b|\babstracts of\b|\bconference abstracts?\b/i.test(p.journal ?? '');
 const NOT_PAPER = /^(?:dataset|paratext|peer-review|erratum|editorial|letter|libguides|supplementary-materials|reference-entry|grant|retraction)$/;
 const NOTICE = /^\s*(?:erratum|corrigendum|correction(?: to)?\b|retract(?:ed|ion)|withdrawn|author correction|expression of concern|response to|reply to|table of contents|front matter|supplementary|daily briefing|briefing chat|podcast|news\b|obituary|book review)/i;
 
