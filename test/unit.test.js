@@ -1000,7 +1000,12 @@ test('participants of the main trials are added up from their own abstracts', as
   assert.match(t, /COAPT 614 \[1\] \+ MITRA-FR 304 \[3\] \+ RESHAPE-HF2 505 \[4\] = 1,423 participants/); assert.match(t, /Reviews \[2\] are not added/);
   assert.equal(sayTotal([p('COAPT', coapt)]), '');
   assert.deepEqual(planTrials('{"concepts":[],"trials":["COAPT","MITRA-FR","the big one","RESHAPE-HF2"]}'), ['COAPT', 'MITRA-FR', 'RESHAPE-HF2']);
-  assert.ok(chief({ title: 'Transcatheter Valve Repair in Heart Failure', year: 2024, cites: 255 }, 'RESHAPE-HF2', 2026));
+  const { chiefs } = await import('../src/named.js');
+  const { shortNames } = await import('../src/totals.js');
+  const main = { title: 'Transcatheter Repair', year: 2018, cites: 2466 }, late = { title: 'Five-Year Follow-up', year: 2023, cites: 220 }, fresh = { title: 'Transcatheter Valve Repair in Heart Failure', year: 2024, cites: 255 };
+  assert.deepEqual(chiefs([late, main], 'COAPT', 2026), [main]); assert.deepEqual(chiefs([fresh], 'RESHAPE-HF2', 2026), [fresh]);
+  const st = (acronym, count, refs) => ({ protocolSection: { identificationModule: { acronym }, designModule: { enrollmentInfo: { count } }, referencesModule: { references: Array(refs).fill({}) } } });
+  assert.deepEqual(shortNames({ totalCount: 26, studies: [st('CLASP IID/IIF', 1247, 4), st('MITAVI', 1162, 0), st('Reshape-HF2', 505, 4)] }), ['RESHAPE-HF2']); assert.deepEqual(shortNames({ totalCount: 900, studies: [st('ABCD', 900, 9)] }), []);
 });
 
 test('trials that the sources name are found', async () => {

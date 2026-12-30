@@ -36,6 +36,19 @@ export function trialsNamedIn(papers, have = []) {
   return [...seen].filter(([n]) => !known.includes(plain(n)) && !/^(?:NT-|HbA|SARS|COVID|SGLT|GLP|HFrEF|HFpEF|PCSK|PD-|IL-|TNF|CTLA|HER|BRCA|KCCQ|NCT|SF-|EQ-|PHQ|GAD|HDRS|MADRS|HOMA|CKD-)/i.test(n)).sort((a, b) => b[1] - a[1]).map(([n]) => n).slice(0, 2);
 }
 
+/** The registered randomised trials of a narrow question, largest first, by their short names; [] when the field is wide or the registry is silent. */
+export async function registeredTrials(concepts) {
+  if (concepts.length < 2) return [];
+  const say = (g) => g.slice(0, 5).map((t) => t.replace(/[()]/g, ' ')).join(' OR ');
+  const r = await getJson('ClinicalTrials.gov', `https://clinicaltrials.gov/api/v2/studies?pageSize=60&countTotal=true&fields=NCTId,Acronym,EnrollmentCount,ReferencePMID&query.intr=${encodeURIComponent(say(concepts[0]))}&query.cond=${encodeURIComponent(say(concepts[1]))}&filter.advanced=${encodeURIComponent('AREA[DesignAllocation]RANDOMIZED AND AREA[OverallStatus](COMPLETED OR ACTIVE_NOT_RECRUITING OR UNKNOWN OR TERMINATED)')}&sort=EnrollmentCount:desc`, { timeoutMs: 5000, attempts: 1 }).catch(() => null);
+  return shortNames(r);
+}
+export function shortNames(r) {
+  if (!r?.studies || r.totalCount > 60) return [];
+  return [...new Set(r.studies.map((s) => s.protocolSection).filter((p) => (p?.designModule?.enrollmentInfo?.count ?? 0) >= 150 && (p.referencesModule?.references?.length ?? 0) >= 3)
+    .map((p) => String(p.identificationModule?.acronym ?? '').trim().toUpperCase()).filter((n) => /^[A-Z][A-Z\d-]{3,}$/.test(n)))].slice(0, 6);
+}
+
 /** The line that adds the trials up, citing each; '' when fewer than two of them state a number. */
 export function sayTotal(used) {
   const trials = used.map((p, i) => ({ p, at: i + 1 })).filter((x) => x.p.trial && x.p.kind === 'randomised trial').map((x) => ({ ...x, n: enrolledIn(x.p.abstract) })).filter((x) => x.n);
