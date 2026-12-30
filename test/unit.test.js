@@ -893,3 +893,13 @@ test('where a trial ran is dropped from its name, and a spelled-out name is look
   assert.equal(initialsOf('National Lung Screening')[0], 'NLST');
   assert.deepEqual(initialsOf('NELSON'), []);
 });
+
+test('a named harm needs a cited source that speaks of it, and harm studies are pointed out', async () => {
+  const { checkDraft: check, harmsNote } = await import('../src/synthesis.js');
+  const ps = [{ title: 'Volume CT screening', abstract: 'Deaths fell. The rate ratio was 0.76.', year: 2020 }, { title: 'Overdiagnosis in CT screening', abstract: 'Some 18% of cancers were overdiagnosed.', year: 2014 }];
+  const c = check('Deaths fell with a rate ratio of 0.76 [1]. Overdiagnosis was noted in the trial [1]. Overdiagnosis was 18% [2].', ps);
+  assert.equal(c.dropped.length, 1);
+  assert.match(c.text, /18% \[2\]/);
+  assert.match(harmsNote('Does it work, including the downsides?', ps), /\[2\] is about them/);
+  assert.equal(harmsNote('Does it work?', ps), '');
+});
