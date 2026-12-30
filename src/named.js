@@ -135,15 +135,21 @@ export async function namedPapers(question, concepts) {
   const pooled = new Set(capitalNames(question).filter((x) => x.pooled).map((x) => x.name));
   const topic = concepts.slice(0, 2).map((g) => [...new Set([g[0], ...groupOf(g[0].replace(/ (?:supplement\w*|therapy|treatment|use|intake)$/, '')), ...g.slice(1)])]);
   const registered = async (t, search) => {
-    const other = search();
+    // the search waits a little for the registry, which mostly settles it: fewer requests in the queue
+    let started = null;
+    const go = () => (started ??= search());
+    const later = setTimeout(go, 2500);
     const ids = pooled.has(t) ? [] : /^[A-Z][A-Za-z]*[A-Z\d][A-Za-z\d -]*$/.test(t) && !initialsOf(t).length ? [t] : initialsOf(t);
     const own = (await Promise.all(ids.map((x) => fromRegistry(x, topic).catch((e) => { console.error(`trial registry lookup failed: ${e.message}`); return []; })))).find((x) => x.length) ?? [];
-    return own.length ? own.map((p) => ({ ...p, report: true })) : other;
+    clearTimeout(later);
+    return own.length ? own.map((p) => ({ ...p, report: true })) : go();
   };
+  // one slow trial must not lose the others
+  const soon = (p, t) => { let h; return Promise.race([p, new Promise((r) => { h = setTimeout(() => { console.error(`named source ${t} left out: too slow`); r([]); }, 11500); })]).finally(() => clearTimeout(h)); };
   const [reviews, ...found] = await Promise.all([
     cochrane ? find(`${topic.map((g) => any(g, 'TITLE_ABS')).join(' AND ')} AND JOURNAL:"Cochrane Database Syst Rev"`, 25) : [],
     // two words in capitals ("MR CLEAN") are telling enough: its own report may word the topic otherwise
-    ...trials.map((t) => registered(t, () => find(`(TITLE:"${t}" OR ABSTRACT:"${t}")${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.map((g) => any(g, 'TITLE_ABS')).join(' OR ')})`}${pooled.has(t) ? '' : ' NOT PUB_TYPE:"review" NOT PUB_TYPE:"meta-analysis"'}`, 10, `"${t}"[tiab]${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.flat().slice(0, 6).map((x) => `"${x}"[tiab]`).join(' OR ')})`}${pooled.has(t) ? ' AND meta-analysis[pt]' : ' NOT review[pt] NOT meta-analysis[pt]'}`))),
+    ...trials.map((t) => soon(registered(t, () => find(`(TITLE:"${t}" OR ABSTRACT:"${t}")${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.map((g) => any(g, 'TITLE_ABS')).join(' OR ')})`}${pooled.has(t) ? '' : ' NOT PUB_TYPE:"review" NOT PUB_TYPE:"meta-analysis"'}`, 10, `"${t}"[tiab]${/^[A-Z]{2,}[- ][A-Z]{2,}/.test(t) ? '' : ` AND (${topic.flat().slice(0, 6).map((x) => `"${x}"[tiab]`).join(' OR ')})`}${pooled.has(t) ? ' AND meta-analysis[pt]' : ' NOT review[pt] NOT meta-analysis[pt]'}`)), t)),
   ]);
   const inTitle = (p) => topic.filter((g) => g.some((t) => p.title.toLowerCase().includes(t))).length;
   // a name alone can belong to something else: the paper must share a telling word with the question

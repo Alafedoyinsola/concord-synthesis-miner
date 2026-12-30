@@ -919,3 +919,9 @@ test('a hyphen in a title does not hide a part of the question', async () => {
   const { partsIn } = await import('../src/named.js');
   assert.equal(partsIn('Reduced Lung-Cancer Mortality with Volume CT Screening in a Randomized Trial', [['ct screening'], ['smokers'], ['lung cancer mortality']]), 2);
 });
+
+test('a stock verdict does not open the answer to a question that is not yes or no', async () => {
+  const { plainOpening } = await import('../src/synthesis.js');
+  assert.equal(plainOpening('Not for most people: the PREDIMED trial found less [1].', 'What do the PREDIMED trials say about diet?'), 'The PREDIMED trial found less [1].');
+  assert.equal(plainOpening('Not for most people: harms offset it [1].', 'Should adults take aspirin?'), 'Not for most people: harms offset it [1].');
+});

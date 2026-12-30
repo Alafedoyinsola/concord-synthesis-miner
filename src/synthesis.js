@@ -82,6 +82,11 @@ export function harmsNote(question, papers) {
   return `\n(The question asks for the downsides too: give each one a source states, with its figure, in one or two sentences of their own${on.length ? `; ${on.join(', ')} ${on.length > 1 ? 'are' : 'is'} about them` : ''}. Ascribe a downside only to the study whose abstract reports it.)`;
 }
 
+const YES_NO = /(?:^|[.?!:,]\s+|\b(?:and|whether)\s+)(?:is|are|do|does|did|can|could|should|will|would|has|have|was|were|it is|there is)\b/i;
+/** "Not for most people:" answers a yes-or-no question; opening any other it contradicts what follows. */
+export const plainOpening = (text, question) => (!question || YES_NO.test(question) ? text
+  : text.replace(/^\s*(?:yes|no|not for most people|not routinely)\s*[:,;.–—-]+\s*(\p{L})/iu, (_, c) => c.toUpperCase()));
+
 /** Keep only sentences whose citations exist and whose figures are in a cited source. */
 export function checkDraft(draft, papers, question = '') {
   const asked = nums(question); // a figure repeated from the question ("since 2022") claims nothing new
@@ -101,7 +106,7 @@ export function checkDraft(draft, papers, question = '') {
     const at = cuts.find((i) => i >= 60 && !open(s.slice(0, i)) && /\d/.test(s.slice(0, i).replace(/\[[\d\s,–-]+\]/g, '')) && !/^(?:while|whereas|although|though|if|when|because|since|unlike|despite)\b/i.test(s) && passes(s.slice(0, i)));
     return at ? `${s.slice(0, at)}.` : null;
   };
-  for (const raw of noSuperlative(tidy(draft), papers).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
+  for (const raw of noSuperlative(plainOpening(tidy(draft), question), papers).replace(/^#+\s*|^\s*[-•]\s+/gm, '').split(/\n+/)) {
     const line = [];
     for (const s of sentences(raw)) {
       const ok = passes(s);
