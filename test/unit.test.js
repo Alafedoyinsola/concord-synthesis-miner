@@ -1148,3 +1148,33 @@ test('papers on a subject are not taken for a paper of that name, and a question
   assert.ok(wholeAbstract({ abstract }).length <= 2000 && wholeAbstract({ abstract }).endsWith('.'));
   assert.match(sayInside({ abstract, oaUrl: 'https://a.org/x.pdf' }), /not given here.*https:\/\/a\.org\/x\.pdf/);
 });
+
+test('a paper is read in full only where its site allows it, and a figure beside an unreadable character is not quoted', async () => {
+  const { robotsAllow, publicUrl, xmlText, passages, checkedText, unsure } = await import('../src/academic/fulltext.js');
+  const { LOST, pdfText } = await import('../src/pdf.js');
+  const rules = 'User-agent: BadBot\nDisallow: /\n\nUser-agent: *\nDisallow: /cache/\nDisallow: */article/view/*/0\nDisallow: /pdf\nAllow: /pdf/free';
+  assert.equal(robotsAllow(rules, '/tr/article/download/7109/6229'), true);
+  assert.equal(robotsAllow(rules, '/tr/article/view/12/0'), false);
+  assert.equal(robotsAllow(rules, '/pdf/paid.pdf'), false);
+  assert.equal(robotsAllow(rules, '/pdf/free/a.pdf'), true);
+  assert.equal(robotsAllow('User-agent: *\nDisallow: /', '/x'), false);
+  assert.equal(robotsAllow('User-agent: *\nDisallow:', '/x'), true);
+  for (const u of ['http://a.org/x', 'https://127.0.0.1/x', 'https://localhost/x', 'https://db.internal/x', 'https://a.org:8080/x']) assert.equal(publicUrl(new URL(u)), false);
+  assert.equal(publicUrl(new URL('https://pp.bme.hu/a.pdf')), true);
+  assert.equal(xmlText('<article><body><p>At 10<sup>9</sup> cycles &lt; 5<xref ref-type="bibr" rid="b1">[4]</xref></p></body></article>'), 'At 10^9 cycles < 5');
+  const abstract = `Tests used a 5% FeCl3 solution at 50°C for 24 hours with R = −1. The fatigue limit at 10^9 cycles was 250 MPa and fell to 65 MPa after corrosion. The slope was ${LOST}7.3 units.`;
+  const p = { title: 'Fatigue of steel', year: 2013, abstract };
+  const c = checkedText('Specimens were held in 5% FeCl3 at 50 °C for 24 hours [1]. The limit at 10^9 cycles fell from 250 MPa to 65 MPa [1]. It was 180 MPa in air [1]. The slope was 7.3 units [1].', 'Give the exposure and compare the limits at 10^9 cycles', p);
+  assert.match(c.text, /24 hours.*250 MPa to 65 MPa/);
+  assert.doesNotMatch(c.text, /180|7\.3/);
+  assert.equal(unsure('It was 65 MPa [1].', abstract), false);
+  assert.ok(passages('Filler words here. '.repeat(900) + abstract, 'fatigue limit after corrosion').includes('65 MPa'));
+  assert.equal(pdfText(Buffer.from('not a pdf')), null);
+});
+
+test('only the known fault in the network code is passed over', async () => {
+  const { isNetworkFault } = await import('../src/http.js');
+  const err = Object.assign(new Error('The expression evaluated to a falsy value'), { code: 'ERR_ASSERTION', stack: 'at Parser.finish (node:internal/deps/undici/undici:7433:9)' });
+  assert.equal(isNetworkFault(err), true);
+  assert.equal(isNetworkFault(new TypeError('x is not a function')), false);
+});

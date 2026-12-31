@@ -9,6 +9,7 @@ import { arxiv, crossref, parseArxiv, parsePubMed, publicationDetails, pubMed } 
 import { sentences } from '../synthesis.js';
 import { withoutFacts, keyWords, readAsk } from './ask.js';
 import { introducedAsked, rankIntroduced, sayIntroduced } from './introduced.js';
+import { fullText, sayFromText } from './fulltext.js';
 
 const KEY = process.env.OPENALEX_API_KEY?.trim() || null;
 const OA = 'https://api.openalex.org';
@@ -496,8 +497,10 @@ export async function academicSearch(input) {
     return { answer: `${id ? `No record for ${id} was found` : `No paper${subject}${limits ? ` (${limits})` : ''} was found`} in ${read.join(', ')}.${gap} No substitute is offered.`, source_count: 0, sources: [], brief: clip(`No paper found: ${id ?? ask.topic}`, 79) + '.', paper_titles: [], dois: [], total_matches: 0, papers: [] };
   }
   const inside = Boolean(ask.doi || ask.pmid || ask.arxiv) && insideAsked(question);
+  const full = inside && llmEnabled() ? await fullText(top[0]) : null;
+  const told = full ? await sayFromText(question, top[0], full) : null;
   const line = (p, i) => {
-    const said = p.abstract && p.abstract.length > 80 ? (inside ? wholeAbstract(p) : pointOf(p, groups)) : '';
+    const said = p.abstract && p.abstract.length > 80 ? (inside && !told ? wholeAbstract(p) : pointOf(p, groups)) : '';
     const point = said ? `\n${said}` : '';
     return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), one && p.pmid ? `PMID ${p.pmid}` : null, ask.open ? 'open access' : null, states ? STATUS[states[i].status] : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
   };
@@ -517,7 +520,7 @@ export async function academicSearch(input) {
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${inside ? sayInside(first) : ''}${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${top.length > 1 && ask.topic && /\bmatch(?:ing)? scope\b|\bscope of (?:the )?match|\brelevance (?:notes?|scope)\b/i.test(question) ? sayScope(top, ask.topic) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
+    answer: `${told ? `${told.text.replace(/\s*\[1\]/g, '')}\n\n` : ''}${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${told ? ` The answer above was written by a language model (${told.by}) from the paper's free full text (${full.url}); each figure in it was checked against that text.` : inside ? sayInside(first) : ''}${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${top.length > 1 && ask.topic && /\bmatch(?:ing)? scope\b|\bscope of (?:the )?match|\brelevance (?:notes?|scope)\b/i.test(question) ? sayScope(top, ask.topic) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
     source_count: top.length, sources: top.map(link), brief: one || meant || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),

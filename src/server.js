@@ -5,6 +5,7 @@
  *   GET      /health, /ping, /miner.yaml, /academic/miner.yaml
  * Errors: 400 bad input, 502 no study database could be read (never reported as "no evidence").
  */
+import { surviveNetworkFault } from './http.js';
 import { readFile } from 'node:fs/promises';
 import { checkSecond } from './llm.js';
 import { createServer } from 'node:http';
@@ -12,6 +13,8 @@ import { pathToFileURL } from 'node:url';
 import { InputError, UpstreamError } from './http.js';
 import { synthesise } from './synthesis.js';
 import { academicSearch } from './academic/search.js';
+
+surviveNetworkFault();
 
 const send = (res, status, body) => { const json = JSON.stringify(body); res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(json) }); res.end(json); };
 
