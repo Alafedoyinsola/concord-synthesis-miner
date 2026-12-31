@@ -263,18 +263,21 @@ export function comparedSides(papers, ask) {
   const kind = sharedKind(ask.versus);
   const all = [...new Map([a, b, ...(kind ? [[kind]] : [])].flatMap((g) => rank(papers, { ...ask, concepts: [g] })).map((p) => [p.url ?? p.title, p])).values()];
   const names = (g, p) => coverage([g], p.title) === 1;
-  const both = sorted(all.filter((p) => coverage([a], text(p)) === 1 && coverage([b], text(p)) === 1));
+  // a third design set against the two in its abstract, or a hybrid of them, tells little of either
+  const third = (p) => /\bhybrid\b/i.test(p.title) || !(COMPARES.test(p.title) || names(a, p) || names(b, p) || (kind && coverage([[kind]], p.title) === 1));
+  const onBoth = sorted(all.filter((p) => coverage([a], text(p)) === 1 && coverage([b], text(p)) === 1));
+  const both = onBoth.filter((p) => !third(p));
   // a side's name can mean something else in another field ("monolithic" solar cells): the words papers
   // on both use tell the field apart
-  const field = shared(both.slice(0, 10).map(text), [a, b, ...others].flat());
+  const field = shared(onBoth.slice(0, 10).map(text), [a, b, ...others].flat());
   const near = (p) => { if (field.length < 6) return 1; const has = new Set(words(text(p)).map(stem)); return field.filter((w) => has.has(w)).length / field.length; };
-  const sides = [a, b].map((g, i) => sorted(all.filter((p) => names(g, p) && !names([a, b][1 - i], p) && near(p) >= 0.25).map((p) => ({ ...p, score: p.score + near(p) * 4 }))));
+  const sides = [a, b].map((g, i) => sorted(all.filter((p) => names(g, p) && !names([a, b][1 - i], p) && !third(p) && near(p) >= 0.25).map((p) => ({ ...p, score: p.score + near(p) * 4 }))));
   if (!both.length && sides.some((l) => !l.length)) return [];
   const out = [];
   const next = (l) => { const p = l.find((x) => !out.some((y) => y.title === x.title || (y.doi && y.doi === x.doi))); if (p) out.push(p); };
   for (const l of [both, both]) next(l);
   for (let i = 0; i < 6; i++) for (const l of [sides[1], sides[0], both]) next(l);
-  return out;
+  return out.length >= 4 ? out : [...out, ...onBoth.filter((p) => !out.some((x) => x.title === p.title))];
 }
 
 /**
