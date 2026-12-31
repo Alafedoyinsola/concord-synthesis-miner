@@ -1178,3 +1178,16 @@ test('only the known fault in the network code is passed over', async () => {
   assert.equal(isNetworkFault(err), true);
   assert.equal(isNetworkFault(new TypeError('x is not a function')), false);
 });
+
+test('a field named in brackets after a quoted subject is not a wording of the subject, and publisher notes are not studies', async () => {
+  const { withoutField, onQuoted, isNote } = await import('../src/retrieve.js');
+  const q = 'Synthesize studies on "quantum error correction surface code threshold" (quantum computing)';
+  assert.deepEqual(withoutField([['surface code threshold', 'quantum computing'], ['quantum computing']], q), [['surface code threshold']]);
+  assert.deepEqual(withoutField([['quantum computing']], q), [['quantum computing']]);
+  assert.deepEqual(withoutField([['sleep', 'quantum computing']], 'Does sleep help?'), [['sleep', 'quantum computing']]);
+  const on = { title: 'Quantum error correction below the surface code threshold', abstract: '' }, off = { title: 'Quantum computing in medicine', abstract: 'A review.' };
+  assert.deepEqual(onQuoted([on, off, on, on, on], q), [on, on, on, on]);
+  assert.equal(onQuoted([on, off], q).length, 2);
+  assert.equal(isNote('Author Correction: Quantum error correction below the surface code threshold'), true);
+  assert.equal(isNote('Correction of refractive error in children'), false);
+});

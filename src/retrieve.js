@@ -94,6 +94,30 @@ export function ratingIn(question = '') {
   return { text: `${v} V`, re: new RegExp(`(?<![\\d.])(?:${one(v, 'V')}|${one(v / 1000, 'kV')})\\b`) };
 }
 
+/** A quoted subject and the field named after it: "surface code threshold" (quantum computing). */
+export function quotedSubject(question) {
+  const m = String(question ?? '').match(/["“]([^"”]{8,120})["”](?:\s*\(([^()]{3,60})\))?/);
+  return m && words(m[1]).length >= 3 ? { subject: m[1], field: m[2] ?? null } : null;
+}
+/** The field only says where the subject belongs: as a wording of the subject it brings in the whole field. */
+export function withoutField(concepts, question) {
+  const field = quotedSubject(question)?.field;
+  if (!field) return concepts;
+  const same = (t) => words(t).join(' ') === words(field).join(' ');
+  const left = concepts.map((g) => g.filter((t) => !same(t))).filter((g) => g.length);
+  return left.length ? left : concepts;
+}
+/** Papers holding most words of the quoted subject, when enough of them do. */
+export function onQuoted(papers, question) {
+  const q = quotedSubject(question);
+  if (!q) return papers;
+  const want = [...new Set(words(q.subject).filter((w) => w.length > 3).map((w) => w.slice(0, 6)))];
+  const on = papers.filter((p) => { const t = `${p.title} ${p.abstract}`.toLowerCase(); return want.filter((w) => t.includes(w)).length >= want.length * 0.7; });
+  return on.length >= 4 ? on : papers;
+}
+/** A publisher's note on another paper has no findings of its own. */
+export const isNote = (title) => /^(?:(?:author|publisher)(?:['’]?s)?\s+)?(?:correction|erratum|corrigendum|retraction(?: note)?|expression of concern)\b\s*(?:to\b|:|$)/i.test(String(title).trim());
+
 export function rank(papers, { concepts, recent, leading, causeOf, from, to, peerReviewed, question, place }, now = new Date().getFullYear()) {
   const seen = new Set();
   const economy = economyQuestion(question);
@@ -102,8 +126,8 @@ export function rank(papers, { concepts, recent, leading, causeOf, from, to, pee
   // one paper found twice: PubMed gives no citation count, so the copy kept takes the other's
   const cites = new Map();
   for (const p of papers) if (p.doi) cites.set(p.doi, Math.max(cites.get(p.doi) ?? 0, p.cites));
-  const scored = papers.map((p) => (p.doi ? { ...p, cites: cites.get(p.doi) } : p))
-    .filter((p) => !['retracted', 'protocol'].includes(p.kind) && p.abstract.length > 200)
+  const scored = onQuoted(papers, question).map((p) => (p.doi ? { ...p, cites: cites.get(p.doi) } : p))
+    .filter((p) => !['retracted', 'protocol'].includes(p.kind) && !isNote(p.title) && p.abstract.length > 200)
     .filter((p) => { const k = words(p.title).join(' '); const dup = seen.has(k) || (p.doi && seen.has(p.doi)); seen.add(k); if (p.doi) seen.add(p.doi); return !dup; })
     // limits the question itself sets on what may be read
     .filter((p) => (!from || p.year >= from) && (!to || (p.year && p.year <= to)) && (!peerReviewed || ((!isPreprint(p) || citedArxiv(p)) && !/\bmeeting abstracts\b/i.test(p.journal ?? ''))))
@@ -373,7 +397,9 @@ export function withReviews(papers, found, ask) {
 
 const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), ms); })]).finally(() => clearTimeout(t)); };
 
-export async function retrieve(asked) {
+export async function retrieve(given) {
+  const own = withoutField(given.concepts ?? [], given.question);
+  const asked = own === given.concepts || !given.concepts ? given : { ...given, concepts: own, terms: own.map((g) => g[0]) };
   // studies the question names are looked up beside the main search, not after it, and even while that database rests
   // (health questions have searches of their own for reviews and trials)
   const broad = !HEALTH_TOPIC.test(asked.question ?? '') && overviewAsked(asked.question);
@@ -421,7 +447,7 @@ export async function retrieve(asked) {
   let landmarks = [];
   let reviews = [];
   // few well-matched reviews usually means the subject is outside life science
-  if (economyQuestion(ask.question) || best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
+  if (economyQuestion(ask.question) || (quotedSubject(ask.question) && !HEALTH_TOPIC.test(ask.question)) || best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     // papers the plan remembers by title count only when the index really holds them
     const either = (g) => `(${g.slice(0, 4).map((t) => `"${t.replace(/["()]/g, ' ')}"`).join(' OR ')})`;
     const pooled = concepts.length <= 3 ? get('OpenAlex', () => openAlex([(concepts.length > 1 ? concepts.slice(1) : concepts).map(either).join(' AND ')], from, { cited: true, reviews: true, titled: concepts[0].slice(0, 4) })) : Promise.resolve([]);
