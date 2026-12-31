@@ -1226,3 +1226,13 @@ test('"A versus B": the two sides, the points compared, and sources for both', a
   const out = comparedSides(papers, { concepts: g, versus: [g[0], g[1]], on: [['proving cost']], question: q });
   assert.ok(out.slice(0, 3).some((x) => /Proving infrastructure/.test(x.title)) && out.slice(0, 3).some((x) => /survey/.test(x.title)) && out.slice(0, 3).some((x) => /Optimistic/.test(x.title)));
 });
+
+test('a comparison keeps no direction that its source does not state', async () => {
+  const { withoutInventedDirection } = await import('../src/synthesis.js');
+  const papers = [{ title: 'Optimism and StarkNet', abstract: 'Finally, the two solutions are compared on withdrawal time and on compatibility with Ethereum.' }, { title: 'TeeRollup', abstract: 'It outperforms ZK-rollups, reducing on-chain verification costs by approximately 86%.' }];
+  const c = { text: 'ZK rollups have longer withdrawal delays than optimistic rollups [1]. TeeRollup has lower verification costs than ZK rollups, by about 86% [2]. The two were compared on withdrawal time [1].', kept: 3, dropped: [], lostOpening: false };
+  const out = withoutInventedDirection(c, papers, [['optimistic rollups'], ['zk rollups']]);
+  assert.equal(out.text, 'TeeRollup has lower verification costs than ZK rollups, by about 86% [2]. The two were compared on withdrawal time [1].');
+  assert.deepEqual([out.kept, out.lostOpening, out.dropped.length], [2, true, 1]);
+  assert.equal(withoutInventedDirection(c, papers, null), c);
+});
