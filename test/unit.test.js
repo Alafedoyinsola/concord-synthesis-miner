@@ -1191,3 +1191,9 @@ test('a field named in brackets after a quoted subject is not a wording of the s
   assert.equal(isNote('Author Correction: Quantum error correction below the surface code threshold'), true);
   assert.equal(isNote('Correction of refractive error in children'), false);
 });
+
+test('a bare measurement is not searched for as a subject', async () => {
+  const { withoutMeasures } = await import('../src/retrieve.js');
+  assert.deepEqual(withoutMeasures([['sic mosfet'], ['25 degc', '150 °C'], ['1200 V', 'switching loss']]), [['sic mosfet'], ['switching loss']]);
+  for (const keep of [['5g'], ['vitamin d'], ['3d printing'], ['2 degrees warming'], ['type 2 diabetes']]) { const c = [keep, ['x']]; assert.equal(withoutMeasures(c), c); }
+});

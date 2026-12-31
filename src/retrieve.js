@@ -107,6 +107,12 @@ export function withoutField(concepts, question) {
   const left = concepts.map((g) => g.filter((t) => !same(t))).filter((g) => g.length);
   return left.length ? left : concepts;
 }
+const MEASURE = /^(?!\d+g$)[~≈<>≤≥±]?\s*[-−]?\d[\d.,]*\s*(?:(?:to|vs\.?|versus|and|[-–])\s*[-−]?\d[\d.,]*\s*)?(?:°\s*[CFK]?|deg(?:rees?)?\s*[CFK]?(?:elsius)?|[kmgtµμn]?(?:v|w|a|hz|pa|g|m|l|s|j|wh|k|ev|bar|ohm|mol)|kwh|mwh|rpm|ppm|ppb|psi|%|volts?|amps?|watts?|hours?|days?|years?)$/i;
+/** A bare measurement ("25 degC", "1200 V") is a condition of the study, not a subject to search for. */
+export function withoutMeasures(concepts) {
+  const left = concepts.map((g) => g.filter((t) => !MEASURE.test(String(t).trim()))).filter((g) => g.length);
+  return left.length && left.flat().length < concepts.flat().length ? left : concepts;
+}
 /** Papers holding most words of the quoted subject, when enough of them do. */
 export function onQuoted(papers, question) {
   const q = quotedSubject(question);
@@ -398,8 +404,8 @@ export function withReviews(papers, found, ask) {
 const within = (p, ms) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error('took too long')), ms); })]).finally(() => clearTimeout(t)); };
 
 export async function retrieve(given) {
-  const own = withoutField(given.concepts ?? [], given.question);
-  const asked = own === given.concepts || !given.concepts ? given : { ...given, concepts: own, terms: own.map((g) => g[0]) };
+  const own = withoutMeasures(withoutField(given.concepts ?? [], given.question));
+  const asked = !given.concepts || own === given.concepts ? given : { ...given, concepts: own, terms: own.map((g) => g[0]) };
   // studies the question names are looked up beside the main search, not after it, and even while that database rests
   // (health questions have searches of their own for reviews and trials)
   const broad = !HEALTH_TOPIC.test(asked.question ?? '') && overviewAsked(asked.question);
