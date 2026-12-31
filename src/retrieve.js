@@ -481,6 +481,12 @@ export async function retrieve(given) {
     get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 1), 'TITLE')} AND (${HARM_TITLES.map((h) => `TITLE:"${h}"`).join(' OR ')}) AND (${REVIEWS} OR TITLE:"overdiagnosis")`, 15, { cited: true })),
     get('PubMed', () => pubMed([`${pm(concepts.slice(0, 1), 'ti')} AND (${HARM_TITLES.map((h) => `"${h}"[ti]`).join(' OR ')}) AND (meta-analysis[pt] OR systematic review[pt])`]).then(countCites)),
   ]).then((r) => r.flat()), 11000).catch(() => []);
+  // run beside the main search, not after it
+  const compared = ask.versus ? within(Promise.all([
+    get('OpenAlex', () => openAlex(ask.versus.map((g) => g[0]), from, { cited: true })),
+    ...(sharedKind(ask.versus) ? [[], ['comparison']].map((x) => get('OpenAlex', () => openAlex([...ask.versus.map((g) => words(g[0]).slice(0, -1).join(' ')), ...x], from, { titled: [sharedKind(ask.versus)] }))) : []),
+    ...ask.versus.flatMap((g) => [get('OpenAlex', () => openAlex([g[0]], from, { cited: true, titled: g.slice(0, 5) })), ...ask.on.slice(0, 2).map((o) => get('OpenAlex', () => openAlex([o[0]], from, { titled: g.slice(0, 5) })))]),
+  ]), 8000).catch(() => []) : null;
   const pool = (await Promise.all([
     get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])${pmYears}`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}${pmYears}`,
       // the same current reviews as below, for when Europe PMC is slow
@@ -503,16 +509,16 @@ export async function retrieve(given) {
   if (economyQuestion(ask.question) || (quotedSubject(ask.question) && !HEALTH_TOPIC.test(ask.question)) || best.filter((p) => /review/.test(p.kind) && p.inTitle >= 0.6 && p.inAll > 0.99).length < 4) {
     // papers the plan remembers by title count only when the index really holds them
     const either = (g) => `(${g.slice(0, 4).map((t) => `"${t.replace(/["()]/g, ' ')}"`).join(' OR ')})`;
-    const pooled = concepts.length <= 3 ? get('OpenAlex', () => openAlex([(concepts.length > 1 ? concepts.slice(1) : concepts).map(either).join(' AND ')], from, { cited: true, reviews: true, titled: concepts[0].slice(0, 4) })) : Promise.resolve([]);
+    const pooled = concepts.length <= 3 && !ask.versus ? get('OpenAlex', () => openAlex([(concepts.length > 1 ? concepts.slice(1) : concepts).map(either).join(' AND ')], from, { cited: true, reviews: true, titled: concepts[0].slice(0, 4) })) : Promise.resolve([]);
     const known = Promise.all((ask.known ?? []).map((t) => get('OpenAlex', async () => (await openAlex([t], null, { titled: [t], cited: true })).find((p) => sameName(p.title, t)))));
     const wide = await Promise.all([get('OpenAlex', () => openAlex(terms, from)), get('Crossref', () => crossref(terms, from)), get('arXiv', () => arxiv(terms)),
       ...(ask.leading || economyQuestion(ask.question) ? [get('OpenAlex', () => openAlex(terms, from, { cited: true }))] : []),
       ...(ask.place ? [get('OpenAlex', () => openAlex([...terms, ask.place[0]], from, { cited: true }))] : []),
       // the main concept alone: all terms at once can miss the central paper on it
-      ...(concepts.length >= 3 ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : []),
+      ...(concepts.length >= 3 && !ask.versus ? mainWordings(concepts[0]).map((t) => get('OpenAlex', () => openAlex([t], from))) : []),
       ...(ratingIn(ask.question) && concepts.length > 1 ? concepts.slice(1, 4).map((g) => get('OpenAlex', () => openAlex([`${ratingIn(ask.question).text} ${concepts[0][0]}`, g[0]], from))) : []),
       // and with each other part of the question on its own
-      ...(concepts.length >= 3 ? concepts.slice(1, 4).map((g) => get('OpenAlex', () => openAlex([concepts[0][0], g[0]], from))) : [])]);
+      ...(concepts.length >= 3 && !ask.versus ? concepts.slice(1, 4).map((g) => get('OpenAlex', () => openAlex([concepts[0][0], g[0]], from))) : [])]);
     pool.push(...wide.flat());
     best = rank(pool, ask);
     landmarks = (await known).flat().filter(Boolean);
@@ -540,11 +546,7 @@ export async function retrieve(given) {
     best = eachSide(sides, best, ask, landmarks);
   }
   if (ask.versus) {
-    const found = await Promise.all([
-      get('OpenAlex', () => openAlex(ask.versus.map((g) => g[0]), from, { cited: true })),
-      ...(sharedKind(ask.versus) ? [[], ['comparison']].map((x) => get('OpenAlex', () => openAlex([...ask.versus.map((g) => words(g[0]).slice(0, -1).join(' ')), ...x], from, { titled: [sharedKind(ask.versus)] }))) : []),
-      ...ask.versus.flatMap((g) => [get('OpenAlex', () => openAlex([g[0]], from, { cited: true, titled: g.slice(0, 5) })), ...ask.on.slice(0, 3).map((o) => get('OpenAlex', () => openAlex([o[0]], from, { titled: g.slice(0, 5) })))]),
-    ]);
+    const found = await compared;
     const chosen = comparedSides([...pool, ...found.flat()], ask);
     if (chosen.length >= 4) best = chosen; else ask.versus = null;
   }
