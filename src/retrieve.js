@@ -264,7 +264,7 @@ export function comparedSides(papers, ask) {
   const all = [...new Map([a, b, ...(kind ? [[kind]] : [])].flatMap((g) => rank(papers, { ...ask, concepts: [g] })).map((p) => [p.url ?? p.title, p])).values()];
   const names = (g, p) => coverage([g], p.title) === 1;
   // a third design set against the two in its abstract, or a hybrid of them, tells little of either
-  const third = (p) => /\bhybrid\b/i.test(p.title) || !(COMPARES.test(p.title) || names(a, p) || names(b, p) || (kind && coverage([[kind]], p.title) === 1));
+  const third = (p) => /\bhybrid\b/i.test(p.title) || !(COMPARES.test(p.title) || names(a, p) || names(b, p));
   const onBoth = sorted(all.filter((p) => coverage([a], text(p)) === 1 && coverage([b], text(p)) === 1));
   const both = onBoth.filter((p) => !third(p));
   // a side's name can mean something else in another field ("monolithic" solar cells): the words papers

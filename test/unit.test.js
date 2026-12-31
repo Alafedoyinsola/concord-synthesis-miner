@@ -1222,7 +1222,7 @@ test('"A versus B": the two sides, the points compared, and sources for both', a
     ...[1, 2, 3, 4, 5].map((i) => p(`Optimistic rollups design ${i}`, 'Optimistic rollups use fraud proofs.', 50)),
     p('Proving infrastructure for zk rollups', 'We model the proving cost of zk rollups.'),
     p('A survey of rollups', 'We compare optimistic rollups and zk rollups.', 300),
-    p('TeeChain: trusted hardware', 'It beats optimistic rollups and zk rollups on proving cost.', 900),
+    p('TeeChain: efficient rollups with trusted hardware', 'It beats optimistic rollups and zk rollups on proving cost.', 900),
   ];
   const out = comparedSides(papers, { concepts: g, versus: [g[0], g[1]], on: [['proving cost']], question: q });
   assert.ok(out.slice(0, 3).some((x) => /Proving infrastructure/.test(x.title)) && out.slice(0, 3).some((x) => /survey/.test(x.title)) && out.slice(0, 3).some((x) => /Optimistic/.test(x.title)));
