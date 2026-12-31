@@ -258,6 +258,17 @@ async function noticesFor(doi) {
 const LIFE = /\b(?:patient|clinical|disease|cancer|tumou?r|therap|treatment|drug|vaccin|gene|genom|crispr|protein|cell|brain|neuro|cardi|diabet|obes|health|medic|infect|virus|viral|bacteri|antibiotic|microb|sleep|pain|depress|anxiety|autis|alzheimer|dementia|nutrition|diet|vitamin|surg|pregnan|child|mortality|epidemi|immun|exercise|mindful|psych|toxic|microplastic|biolog|enzyme|rna|dna|inhibitor|semaglutide|covid)/i;
 const HARD = /\b(?:algorithm|neural|learning|network|transformer|language models?|diffusion|quantum|robot|comput|retrieval|reinforcement|superconduct|photon|graph|physics|cosmolog|dark matter|gravitation|semiconductor|topolog|theorem|cryptograph|optimi[sz]ation|vision|autonomous|blockchain|federated|llms?|arxiv|perovskite|materials?)/i;
 
+/** Does a question about one named paper ask what is in it, beyond its record? */
+export const insideAsked = (q) => /\b(?:conditions?|compare|comparison|results?|findings?|found|find that|show(?:s|ed|n)?|report(?:s|ed)?|conclu\w+|methods?|sample|participants|dose|exposure|limits?|values?|effects?|outcomes?|measured?|main point|summar\w+|about)\b/i.test(q);
+/** The abstract as far as 2,000 characters, ended at a sentence. */
+export const wholeAbstract = (p) => { const a = p.abstract.trim(); if (a.length <= 2000) return a; const cut = a.slice(0, 2000), end = cut.lastIndexOf('. '); return end > 400 ? cut.slice(0, end + 1) : `${cut}…`; };
+/** What was read of the paper, and where the rest is. */
+export const sayInside = (p) => ` Only the abstract was read${p.abstract ? '' : ', and no index holds one for this paper'}: a detail asked for that it does not state (such as a test condition or an exact value) is not given here, rather than guessed.${p.oaUrl ? ` The full text is free to read (${p.oaUrl}).` : ''}`;
+
+/** "Papers on X" names a subject: a paper that happens to be called X is the one meant only when the title is the same word for word and well known. */
+const SEVERAL = /\b(?:papers|articles|studies|publications|works|literature|research)\s+(?:on|about|discussing|regarding|concerning|covering|examining|exploring|investigating|related to|that (?:discuss|examine|address|explore)\w*)\b/i;
+export const titleMeant = (x, ask) => sameTitle(x.title, ask.topic) && (Boolean(ask.title) || !SEVERAL.test(ask.question ?? '') || (squash(x.title) === squash(ask.topic) && (x.cites ?? 0) >= 100));
+
 export async function find(ask) {
   if (ask.doi || ask.pmid || ask.arxiv) return { ...(await byId(ask)), groups: [], exact: true };
   // an author with no subject needs no rewording: the model would offer the name as the subject
@@ -292,7 +303,7 @@ export async function find(ask) {
   // a request that is nothing but a title is looked up word for word, however long it is
   const long = words(ask.topic).length >= 7; // so many words in a row are a title, not a coincidence
   const bare = words(ask.topic).length > 2 && (ask.title || long || squash(ask.topic) === squash(ask.question));
-  if (bare) jobs.push(['OpenAlex', async () => (await openAlex({ title: ask.topic, sort: 'cited_by_count:desc', size: 5 })).filter((x) => sameTitle(x.title, ask.topic))]);
+  if (bare) jobs.push(['OpenAlex', async () => (await openAlex({ title: ask.topic, sort: 'cited_by_count:desc', size: 5 })).filter((x) => titleMeant(x, ask))]);
   const yearsPm = ask.from || ask.to ? ` AND ${ask.from ?? 1800}:${ask.to ?? 3000}[dp]` : '';
   const TYPE = { 'meta-analysis': ' AND meta-analysis[pt]', 'systematic review': ' AND systematic[sb]', 'randomised trial': ' AND randomized controlled trial[pt]', review: ' AND review[pt]' };
   const by = ask.author ? ` AND ${surname(ask.author)} ${words(ask.author)[0][0]}[au]` : '';
@@ -312,7 +323,7 @@ export async function find(ask) {
   const groups = g?.wordings.length ? g.wordings : own.slice(0, 5);
   // a title given in full names one paper; a subject that some book also has for a title does not
   const titled = words(ask.topic).length > 2 && (ask.title || long || ask.single || squash(ask.topic) === squash(ask.question));
-  const all = merge(lists).map((x) => (titled && sameTitle(x.title, ask.topic) ? { ...x, exact: true, known: true } : x));
+  const all = merge(lists).map((x) => (titled && titleMeant(x, ask) ? { ...x, exact: true, known: true } : x));
   const total = topic || ask.author ? lists[0].total ?? null : null;
   const may = await withCounts(all.filter((x) => allowed(x, ask) || (x.known && x.exact && !x.retracted)));
   // without the model's wordings only single words are matched, so a pair of them must stand together
@@ -484,8 +495,9 @@ export async function academicSearch(input) {
     const id = ask.doi ?? (ask.pmid && `PMID ${ask.pmid}`) ?? (ask.arxiv && `arXiv ${ask.arxiv}`);
     return { answer: `${id ? `No record for ${id} was found` : `No paper${subject}${limits ? ` (${limits})` : ''} was found`} in ${read.join(', ')}.${gap} No substitute is offered.`, source_count: 0, sources: [], brief: clip(`No paper found: ${id ?? ask.topic}`, 79) + '.', paper_titles: [], dois: [], total_matches: 0, papers: [] };
   }
+  const inside = Boolean(ask.doi || ask.pmid || ask.arxiv) && insideAsked(question);
   const line = (p, i) => {
-    const said = p.abstract && p.abstract.length > 80 ? pointOf(p, groups) : '';
+    const said = p.abstract && p.abstract.length > 80 ? (inside ? wholeAbstract(p) : pointOf(p, groups)) : '';
     const point = said ? `\n${said}` : '';
     return `${i + 1}. "${p.title}" ${names(p.authors)} (${p.year ?? 'year not listed'}). ${[p.journal ?? (isPreprint(p) ? 'Preprint' : null), isPreprint(p) && !/arxiv|rxiv|preprint/i.test(p.journal ?? 'Preprint') ? 'preprint' : null, count(p), one && p.pmid ? `PMID ${p.pmid}` : null, ask.open ? 'open access' : null, states ? STATUS[states[i].status] : null].filter(Boolean).join('; ')}. ${link(p)}${point}`;
   };
@@ -505,7 +517,7 @@ export async function academicSearch(input) {
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
-    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${top.length > 1 && ask.topic && /\bmatch(?:ing)? scope\b|\bscope of (?:the )?match|\brelevance (?:notes?|scope)\b/i.test(question) ? sayScope(top, ask.topic) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
+    answer: `${lead}${listed}\n\n${top.map(line).join('\n\n')}\n\nEach entry is a record read live from ${read.join(', ')}; the text under each paper is quoted from its abstract.${inside ? sayInside(first) : ''}${states ? sayChecked(states, dropped) : ''}${top.length > 1 && /\b(?:evidence|study|research) (?:limit|gap|caveat)|\blimitations?\b|\bcaveats?\b/i.test(question) ? evidenceLimits(top) : ''}${top.length > 1 && ask.topic && /\bmatch(?:ing)? scope\b|\bscope of (?:the )?match|\brelevance (?:notes?|scope)\b/i.test(question) ? sayScope(top, ask.topic) : ''}${short}${gap}${top.some((p) => p.cites !== null && p.cites !== undefined) ? ' Citation counts are from OpenAlex or Crossref.' : ''}`,
     source_count: top.length, sources: top.map(link), brief: one || meant || ((ask.single || ask.first || first.exact) && first.known) ? short1 : `Found ${top.length} paper${top.length > 1 ? 's' : ''} on ${clip(ask.topic || ask.author, 58)}.`,
     paper_titles: top.map((p) => p.title), dois: top.map((p) => p.doi ?? ''), total_matches: total,
     papers: top.map((p) => ({ title: p.title, authors: p.authors ?? [], year: p.year, venue: p.journal, doi: p.doi, pmid: p.pmid ?? null, cited_by: p.cites ?? null, open_access: p.oa ?? null, url: link(p) })),

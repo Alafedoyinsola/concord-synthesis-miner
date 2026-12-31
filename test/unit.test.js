@@ -1135,3 +1135,16 @@ test('a broad question on an impact is met with papers titled for the whole of i
   assert.deepEqual(withOverviews([c, b], [a, p('A global dataset of impacts'), p('Impacts on crops', 'preprint'), b]), [a, b, c]);
   assert.deepEqual(withOverviews([c], [a]), [c]);
 });
+
+test('papers on a subject are not taken for a paper of that name, and a question on what a paper says gets its whole abstract', async () => {
+  const { titleMeant, insideAsked, wholeAbstract, sayInside } = await import('../src/academic/search.js');
+  const topic = 'coral bleaching in the Great Barrier Reef', ask = { topic, question: `Find academic papers on ${topic}` };
+  assert.equal(titleMeant({ title: 'Coral bleaching in the Great Barrier Reef', cites: 4 }, ask), false);
+  assert.equal(titleMeant({ title: 'Coral bleaching in the Great Barrier Reef', cites: 400 }, ask), true);
+  assert.equal(titleMeant({ title: 'Coral bleaching in the Great Barrier Reef', cites: 4 }, { topic, question: topic }), true);
+  assert.equal(insideAsked('For DOI 10.1/x, give the exposure and compare the limits'), true);
+  assert.equal(insideAsked('Who wrote DOI 10.1/x?'), false);
+  const abstract = 'One sentence here. '.repeat(200);
+  assert.ok(wholeAbstract({ abstract }).length <= 2000 && wholeAbstract({ abstract }).endsWith('.'));
+  assert.match(sayInside({ abstract, oaUrl: 'https://a.org/x.pdf' }), /not given here.*https:\/\/a\.org\/x\.pdf/);
+});
