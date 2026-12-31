@@ -230,6 +230,53 @@ export function eachSide(sides, both, ask, landmarks = []) {
   return out;
 }
 
+const COMMON = new Set('which these their there with from that this have been they than also more most such paper study research propose proposed present presents results based using used approach analysis different while between into through provide provides both show shows significant however other'.split(' ').map(stem));
+/** Words at least half of the texts use, without the terms asked about and those any abstract uses. */
+function shared(texts, terms) {
+  if (texts.length < 3) return [];
+  const own = new Set(terms.flatMap((t) => words(t).map(stem)));
+  const n = new Map();
+  for (const t of texts) for (const w of new Set(words(t).filter((x) => x.length > 3).map(stem))) if (!own.has(w) && !COMMON.has(w)) n.set(w, (n.get(w) ?? 0) + 1);
+  return [...n].filter(([, k]) => k >= Math.max(2, texts.length * 0.4)).sort((x, y) => y[1] - x[1]).slice(0, 20).map(([w]) => w);
+}
+
+const COMPARES = /\b(?:compar\w+|versus|vs\.?|survey|review|sok|systemati[sz]ation|benchmark\w*|trade-?offs?|state of the art)\b/i;
+/** The word two things compared have in common ("optimistic rollups", "zk rollups"): surveys are titled by it alone. */
+export function sharedKind([a, b]) {
+  const last = (t) => words(t).pop() ?? '';
+  const [x, y] = [last(a[0]), last(b[0])];
+  return x.length > 3 && stem(x) === stem(y) && words(a[0]).length > 1 && words(b[0]).length > 1 ? x : null;
+}
+
+/**
+ * Sources for "A versus B": papers dealing with both, and for each side papers titled by it, in turn,
+ * those that also deal with what the two are compared on first. A search for everything at once finds
+ * the papers on one side only.
+ */
+export function comparedSides(papers, ask) {
+  const others = ask.on;
+  const text = (p) => `${p.title} ${p.abstract}`;
+  const slight = (p) => (/^(?:poster|demo|wip|short paper|extended abstract)\b/i.test(p.title) ? 6 : 0);
+  const value = (p) => p.score - slight(p) + Math.log10(1 + p.cites) * 1.5 + (COMPARES.test(p.title) ? 4 : 0) + others.filter((g) => coverage([g], text(p)) === 1).length * 4;
+  const sorted = (list) => list.map((p) => ({ ...p, score: value(p) })).sort((a, b) => b.score - a.score);
+  const [a, b] = ask.versus;
+  const kind = sharedKind(ask.versus);
+  const all = [...new Map([a, b, ...(kind ? [[kind]] : [])].flatMap((g) => rank(papers, { ...ask, concepts: [g] })).map((p) => [p.url ?? p.title, p])).values()];
+  const names = (g, p) => coverage([g], p.title) === 1;
+  const both = sorted(all.filter((p) => coverage([a], text(p)) === 1 && coverage([b], text(p)) === 1));
+  // a side's name can mean something else in another field ("monolithic" solar cells): the words papers
+  // on both use tell the field apart
+  const field = shared(both.slice(0, 10).map(text), [a, b, ...others].flat());
+  const near = (p) => { if (field.length < 6) return 1; const has = new Set(words(text(p)).map(stem)); return field.filter((w) => has.has(w)).length / field.length; };
+  const sides = [a, b].map((g, i) => sorted(all.filter((p) => names(g, p) && !names([a, b][1 - i], p) && near(p) >= 0.25).map((p) => ({ ...p, score: p.score + near(p) * 4 }))));
+  if (!both.length && sides.some((l) => !l.length)) return [];
+  const out = [];
+  const next = (l) => { const p = l.find((x) => !out.some((y) => y.title === x.title || (y.doi && y.doi === x.doi))); if (p) out.push(p); };
+  for (const l of [both, both]) next(l);
+  for (let i = 0; i < 6; i++) for (const l of [sides[1], sides[0], both]) next(l);
+  return out;
+}
+
 /**
  * Sources for a question that lists aspects to consider: about the main topic by title, two for each
  * aspect in turn (naming it in the title, well cited and broad ones first), then the rest.
@@ -308,7 +355,7 @@ const FAMILIES = [['cardiovascular disease', 'cardiovascular events', 'cardiovas
 /** An outcome's terms with the other names main trials use for it. */
 export const widerOutcome = (g) => { const f = FAMILIES.find((x) => g.some((t) => x.includes(t) || (/cardiovascular|coronary/.test(t) && x[0].startsWith('cardio')))); return f ? [...new Set([g[0], ...f])].slice(0, 7) : g; };
 export const wantsTrials = ({ question = '', aspects }) => !aspects?.length && (RECONCILE.test(question) || namedSources(question).trials.length > 0) && HEALTH_TOPIC.test(question);
-const HEALTH_TOPIC = /\b(?:cardi\w*|heart|strokes?|mortality|cancers?|diabet\w*|patients?|diseases?|depression|dementia|infections?|blood pressure|cholesterol|weight loss|fractures?|diets?|vitamins?|drugs?|therap\w*|treatments?|vaccin\w*|supplement\w*|events)\b/i;
+export const HEALTH_TOPIC = /\b(?:cardi\w*|heart|strokes?|mortality|cancers?|diabet\w*|patients?|diseases?|depression|dementia|infections?|blood pressure|cholesterol|weight loss|fractures?|diets?|vitamins?|drugs?|therap\w*|treatments?|vaccin\w*|supplement\w*|events)\b/i;
 /** The best reviews with up to two landmark trials beside them, placed third and fourth so that they are read. */
 export function withTrials(papers, trials, ask) {
   const same = (a, b) => (a.doi && a.doi === b.doi) || words(a.title).join(' ') === words(b.title).join(' ');
@@ -492,6 +539,15 @@ export async function retrieve(given) {
     ]).then((r) => r.flat())));
     best = eachSide(sides, best, ask, landmarks);
   }
+  if (ask.versus) {
+    const found = await Promise.all([
+      get('OpenAlex', () => openAlex(ask.versus.map((g) => g[0]), from, { cited: true })),
+      ...(sharedKind(ask.versus) ? [[], ['comparison']].map((x) => get('OpenAlex', () => openAlex([...ask.versus.map((g) => words(g[0]).slice(0, -1).join(' ')), ...x], from, { titled: [sharedKind(ask.versus)] }))) : []),
+      ...ask.versus.flatMap((g) => [get('OpenAlex', () => openAlex([g[0]], from, { cited: true, titled: g.slice(0, 5) })), ...ask.on.slice(0, 3).map((o) => get('OpenAlex', () => openAlex([o[0]], from, { titled: g.slice(0, 5) })))]),
+    ]);
+    const chosen = comparedSides([...pool, ...found.flat()], ask);
+    if (chosen.length >= 4) best = chosen; else ask.versus = null;
+  }
   // asked to reconcile differing results: reviews blur them, so the most cited trials are read too
   if (wantsTrials(ask)) best = withTrials(best, await get('Europe PMC', () => europePmc(`${field(concepts.slice(0, 1), 'TITLE')}${concepts[1] ? ` AND ${field(concepts.slice(1, 2).map(widerOutcome), 'TITLE_ABS')}` : ''} AND ${TRIALS}${epYears}`, 20, { cited: true })), ask);
   if (!read.length || (failed.length > 2 && !best.length)) throw new UpstreamError(failed.join(', '), 'no study database could be read');
@@ -508,9 +564,9 @@ export async function retrieve(given) {
     if (fresh.length >= 5) best = [...fresh, ...best.filter((p) => !fresh.includes(p))];
   }
   best = varied(best, ask);
-  if (!ask.aspects?.length && !ask.pair && best.length) best = everyPart(best, pool, ask);
+  if (!ask.aspects?.length && !ask.pair && !ask.versus && best.length) best = everyPart(best, pool, ask);
   if (landmarks.length && !ask.pair) best = withLandmarks(best, landmarks, ask);
-  if (reviews.length && !ask.pair) best = withReviews(best, reviews, ask);
+  if (reviews.length && !ask.pair && !ask.versus) best = withReviews(best, reviews, ask);
   best = mainTrialFirst(withCurrent(best, pool, ask), ask);
   if (broad) best = withOverviews(best, (await wide).filter((p) => (!ask.from || p.year >= ask.from) && (!ask.to || p.year <= ask.to)));
   const harms = await harmful;

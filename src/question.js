@@ -78,6 +78,25 @@ export function pairAsked(question, groups) {
   return a && b && a !== b ? [a, b] : null;
 }
 
+/** The two concept groups a question sets against each other ("A vs B", "compare A with B"), or null. */
+export function versusAsked(question, groups) {
+  const q = String(question).toLowerCase().replace(/[`"'“”‘’*]/g, '').replace(/\s+/g, ' ');
+  const m = q.match(/^(.*?)\s(?:vs\.?|versus|compared (?:with|to|against))\s(.*)$/) ?? q.match(/\b(?:compar(?:e|ing|ison (?:of|between))|differences? between)\s(.*?)\s(?:and|with|to|against)\s(.*)$/);
+  if (!m) return null;
+  const before = m[1].split(' ').slice(-6).join(' '); const after = m[2].split(' ').slice(0, 6).join(' ');
+  // the group named closest to the word that sets them against each other
+  const nearest = (text, end) => groups.map((g) => ({ g, at: Math.max(...g.filter((t) => t.length > 2).map((t) => { const i = end ? text.lastIndexOf(t) : text.indexOf(t); return i < 0 ? -1e9 : end ? i + t.length : -i; }), -1e9) })).filter((x) => x.at > -1e9).sort((x, y) => y.at - x.at)[0]?.g;
+  const a = nearest(before, true); const b = nearest(after, false);
+  return a && b && a !== b ? [a, b] : null;
+}
+
+/** What a comparison is to be made on: "across proving cost, finality latency, and EVM equivalence". */
+export function comparedOn(question) {
+  const m = String(question).replace(/[`"“”*]/g, '').match(/\b(?:across|in terms of|with respect to|with regard to|considering|based on|covering)\s+([^.?;:]+)/i);
+  const items = (m?.[1] ?? '').split(/\s*,\s*(?:and\s+)?|\s+and\s+/i).map((x) => x.replace(/^(?:the|their|its|both)\s+/i, '').trim().toLowerCase()).filter(Boolean);
+  return items.length >= 2 && items.length <= 6 && items.every((x) => x.split(/\s+/).length <= 4) ? items : [];
+}
+
 // "non-drug therapies" is a family of treatments: a search on the phrase finds one or two of them
 const NON_DRUG = /\b(?:non-?\s?drug|drug-free|non-?\s?pharmac\w+|without (?:drugs|medication|medicines?))\b/i;
 const NON_DRUG_KINDS = [['exercise', 'physical activity', 'exercise therapy'], ['cognitive behavioral therapy', 'cognitive behavioural therapy', 'cognitive-behavioral', 'cognitive behavioural', 'psychological therapies', 'psychological interventions'], ['mindfulness', 'meditation'], ['acupuncture'], ['spinal manipulation', 'manipulative therapy', 'manual therapy', 'massage']];

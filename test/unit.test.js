@@ -1197,3 +1197,27 @@ test('a bare measurement is not searched for as a subject', async () => {
   assert.deepEqual(withoutMeasures([['sic mosfet'], ['25 degc', '150 °C'], ['1200 V', 'switching loss']]), [['sic mosfet'], ['switching loss']]);
   for (const keep of [['5g'], ['vitamin d'], ['3d printing'], ['2 degrees warming'], ['type 2 diabetes']]) { const c = [keep, ['x']]; assert.equal(withoutMeasures(c), c); }
 });
+
+test('"A versus B": the two sides, the points compared, and sources for both', async () => {
+  const { comparedOn, versusAsked } = await import('../src/question.js');
+  const { comparedSides, sharedKind } = await import('../src/retrieve.js');
+  const g = [['optimistic rollups'], ['zk rollups', 'zero-knowledge rollups'], ['proving cost']];
+  const q = 'Synthesize `Optimistic Rollups` vs `ZK Rollups` on Ethereum scaling across proving cost, finality latency, and EVM equivalence.';
+  assert.deepEqual(versusAsked(q, g), [g[0], g[1]]);
+  assert.deepEqual(versusAsked('Compare zk rollups with optimistic rollups on cost', g), [g[1], g[0]]);
+  assert.equal(versusAsked('How do zk rollups lower proving cost?', g), null);
+  assert.equal(versusAsked('Effect of temperature (25 degC vs 150 degC) on zk rollups', g), null);
+  assert.deepEqual(comparedOn(q), ['proving cost', 'finality latency', 'evm equivalence']);
+  assert.deepEqual(comparedOn('Compare zk rollups with optimistic rollups'), []);
+  assert.equal(sharedKind([g[0], g[1]]), 'rollups');
+  assert.equal(sharedKind([['timber'], ['concrete']]), null);
+  const filler = ' Blockchain layer scaling moves transactions off the ethereum chain, which raises throughput and lowers fees for users and operators of the network. '.repeat(2);
+  const p = (title, abstract, cites = 5) => ({ title, abstract: abstract + filler, cites, kind: 'study', year: 2024, url: title, doi: null });
+  const papers = [
+    ...[1, 2, 3, 4, 5].map((i) => p(`Optimistic rollups design ${i}`, 'Optimistic rollups use fraud proofs.', 50)),
+    p('Proving infrastructure for zk rollups', 'We model the proving cost of zk rollups.'),
+    p('A survey of rollups', 'We compare optimistic rollups and zk rollups.', 300),
+  ];
+  const out = comparedSides(papers, { concepts: g, versus: [g[0], g[1]], on: [['proving cost']], question: q });
+  assert.ok(out.slice(0, 3).some((x) => /Proving infrastructure/.test(x.title)) && out.slice(0, 3).some((x) => /survey/.test(x.title)) && out.slice(0, 3).some((x) => /Optimistic/.test(x.title)));
+});
