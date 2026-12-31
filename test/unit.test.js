@@ -1206,6 +1206,11 @@ test('"A versus B": the two sides, the points compared, and sources for both', a
   assert.deepEqual(versusAsked(q, g), [g[0], g[1]]);
   assert.deepEqual(versusAsked('Compare zk rollups with optimistic rollups on cost', g), [g[1], g[0]]);
   assert.equal(versusAsked('How do zk rollups lower proving cost?', g), null);
+  // both sides taken for one subject by the plan, or one of them left out
+  const one = [['optimistic rollups', 'zk rollups', 'layer 2 rollups'], ['proving cost']];
+  assert.deepEqual(versusAsked('Compare Optimistic Rollups versus ZK Rollups on Ethereum across proving cost, finality latency and EVM equivalence.', one), [['optimistic rollups'], ['zk rollups']]);
+  assert.deepEqual(versusAsked('Optimistic Rollups vs ZK Rollups?', [['optimistic rollups']]), [['optimistic rollups'], ['zk rollups']]);
+  assert.equal(versusAsked('Compare the cost of zk rollups in 2023 with 2024', g), null);
   assert.equal(versusAsked('Effect of temperature (25 degC vs 150 degC) on zk rollups', g), null);
   assert.deepEqual(comparedOn(q), ['proving cost', 'finality latency', 'evm equivalence']);
   assert.deepEqual(comparedOn('Compare zk rollups with optimistic rollups'), []);

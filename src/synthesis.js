@@ -403,7 +403,7 @@ async function plan(ask) {
     // health questions have searches of their own for reviews and trials that compare two things
     const versus = HEALTH_TOPIC.test(ask.question) ? null : versusAsked(ask.question, all);
     if (versus) {
-      const rest = all.filter((g) => !versus.includes(g));
+      const rest = all.filter((g) => !versus.includes(g) && !versus.some((v) => g.some((t) => v.includes(t))));
       const on = [...rest, ...comparedOn(ask.question).filter((x) => !rest.some((g) => g.some((t) => t.includes(x) || x.includes(t)))).map((x) => [x])].slice(0, 5);
       const c = [...versus, ...rest];
       return { ...ask, versus, on, known: planPapers(out), concepts: c, terms: c.map((g) => g[0]) };

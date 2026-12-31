@@ -87,7 +87,18 @@ export function versusAsked(question, groups) {
   // the group named closest to the word that sets them against each other
   const nearest = (text, end) => groups.map((g) => ({ g, at: Math.max(...g.filter((t) => t.length > 2).map((t) => { const i = end ? text.lastIndexOf(t) : text.indexOf(t); return i < 0 ? -1e9 : end ? i + t.length : -i; }), -1e9) })).filter((x) => x.at > -1e9).sort((x, y) => y.at - x.at)[0]?.g;
   const a = nearest(before, true); const b = nearest(after, false);
-  return a && b && a !== b ? [a, b] : null;
+  if (a && b && a !== b) return [a, b];
+  // the plan may take the two for one subject, or leave one out: then the question's own words name them
+  if (!a && !b) return null;
+  const tidy = (t) => t.replace(/^.*\b(?:synthesi[sz]e|compare|comparing|comparison (?:of|between)|between|evaluate|assess|review|summari[sz]e|analy[sz]e|contrast)\s+/, '').replace(/^(?:the|how|do|does|is|are)\s+/, '').trim();
+  const x = tidy(m[1]); const y = m[2].split(/[,.?;:]|\s(?:on|across|for|in|as|at|by|with|when|regarding|considering|and|under|to|over)\s/)[0].trim();
+  const fit = (t) => t && t.split(' ').length <= 4 && !/\d|\b(?:of|in|on|for|and|to|with)\b/.test(t);
+  if (!fit(x) || !fit(y) || x === y) return null;
+  const own = (t, u) => words(t).map(stem).filter((w) => !words(u).map(stem).includes(w));
+  const [ox, oy] = [own(x, y), own(y, x)];
+  if (!ox.length || !oy.length) return null;
+  const all = groups.flat(); const has = (t, w) => words(t).map(stem).some((v) => w.includes(v));
+  return [[x, ...all.filter((t) => t !== x && has(t, ox) && !has(t, oy))].slice(0, 7), [y, ...all.filter((t) => t !== y && has(t, oy) && !has(t, ox))].slice(0, 7)];
 }
 
 /** What a comparison is to be made on: "across proving cost, finality latency, and EVM equivalence". */
