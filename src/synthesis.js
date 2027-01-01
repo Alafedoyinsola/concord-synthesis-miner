@@ -533,11 +533,12 @@ const NOT_COVERED = /\b(?:(?:do|does|did) not (?:directly )?(?:discuss|address|m
  * or more of the question's own words: the papers only share a word with it, so none was found.
  */
 export function offSubject(text, question, papers) {
-  return NOT_COVERED.test(sentences(String(text))[0] ?? '') && halfMissing(question, papers.map(stemsOf));
+  return NOT_COVERED.test(sentences(String(text))[0] ?? '') && halfMissing(readQuestion(question).concepts.flatMap((c) => c[0]), papers.map(stemsOf));
 }
 const stemsOf = (p) => new Set(words(`${p.title} ${p.abstract ?? ''}`).flatMap((w) => [w, ...w.split('-')]).map(stem));
-function halfMissing(question, held) {
-  const own = [...new Set(words(question).filter((w) => w.length >= 5).map(stem))];
+// topic words only: "evidence" in "is there evidence on" is in every paper
+function halfMissing(topics, held) {
+  const own = [...new Set(topics.flatMap((t) => words(t)).filter((w) => w.length >= 5).map(stem))];
   return own.length > 0 && own.filter((w) => !held.some((h) => h.has(w))).length * 2 >= own.length;
 }
 /**
@@ -556,7 +557,7 @@ export function noneOnSubject(question, topics, terms, papers) {
   const asked = new Set(parts(question));
   const other = terms.map(parts).filter((t) => t.some((w) => !asked.has(w)));
   const held = papers.map(stemsOf);
-  return ![...named, ...other].some((t) => held.some((h) => t.every((w) => h.has(w)))) && halfMissing(question, held);
+  return ![...named, ...other].some((t) => held.some((h) => t.every((w) => h.has(w)))) && halfMissing(topics, held);
 }
 
 async function build(input) {

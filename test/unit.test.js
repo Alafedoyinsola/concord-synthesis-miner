@@ -1210,6 +1210,9 @@ test('papers that only share a word with a made-up subject are not given as sour
   const made = ['zorblax', 'fluid', 'quantum', 'toenails'];
   assert.equal(noneOnSubject('zorblax fluid and quantum toenails', made, ['zorblax fluid', 'quantum fluid', 'quantum'], papers), true);
   assert.equal(noneOnSubject('Do quantum algorithms speed up fluid dynamics?', ['quantum', 'algorithms', 'speed', 'fluid', 'dynamics'], [], papers), false);
+  const evid = [{ title: 'Evidence on quantum fluid simulation', abstract: 'We review the evidence.' }];
+  assert.equal(noneOnSubject('Is there evidence on quantum toenails and zorblax fluid?', made, [], evid), true, 'task words do not count as covered');
+  assert.equal(offSubject('None of the listed studies mention these terms [1].', 'Is there evidence on quantum toenails and zorblax fluid?', evid), true);
   const stones = [{ title: 'Nephrolithiasis and hydration', abstract: 'Water intake prevents nephrolithiasis.' }];
   assert.equal(noneOnSubject('kidney stones and drinking', ['kidney', 'stones', 'drinking'], ['kidney stones', 'nephrolithiasis'], stones), false, 'another name counts');
 });
