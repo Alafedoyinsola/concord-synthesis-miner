@@ -1198,6 +1198,15 @@ test('a bare measurement is not searched for as a subject', async () => {
   for (const keep of [['5g'], ['vitamin d'], ['3d printing'], ['2 degrees warming'], ['type 2 diabetes']]) { const c = [keep, ['x']]; assert.equal(withoutMeasures(c), c); }
 });
 
+test('papers that only share a word with a made-up subject are not given as sources', async () => {
+  const { offSubject } = await import('../src/synthesis.js');
+  const papers = [{ title: 'Quantum algorithms for fluid dynamics', abstract: 'We simulate a classical fluid on a quantum computer.' }];
+  const draft = 'The available literature does not discuss "zorblax fluid" or "quantum toenails" [1]. The studies are on fluid dynamics [1].';
+  assert.equal(offSubject(draft, 'zorblax fluid and quantum toenails', papers), true);
+  assert.equal(offSubject('The sources do not mention costs, but quantum algorithms speed up fluid simulation [1].', 'Do quantum algorithms speed up fluid dynamics?', papers), false);
+  assert.equal(offSubject('Quantum algorithms simulate fluids [1].', 'zorblax fluid and quantum toenails', papers), false);
+});
+
 test('"with the key numbers" says how to answer, and is not searched for', async () => {
   const { withoutTask } = await import('../src/question.js');
   assert.deepEqual(withoutTask([['cover crops'], ['soil erosion'], ['key numbers']]), [['cover crops'], ['soil erosion']]);

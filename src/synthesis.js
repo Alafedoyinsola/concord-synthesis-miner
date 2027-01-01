@@ -527,6 +527,18 @@ export function topicless(question) {
   };
 }
 
+const NOT_COVERED = /\b(?:(?:do|does|did) not (?:directly )?(?:discuss|address|mention|cover|contain|examine|study|describe)|none of (?:the|these)|no (?:direct )?(?:findings|studies|study|evidence|information|literature|sources?)\b[^.]*\b(?:on|about|for|of|discuss\w*|address\w*|mention\w*))\b/i;
+/**
+ * A draft that opens by saying its sources are not about the subject, where those sources indeed lack half
+ * or more of the question's own words: the papers only share a word with it, so none was found.
+ */
+export function offSubject(text, question, papers) {
+  if (!NOT_COVERED.test(sentences(String(text))[0] ?? '')) return false;
+  const own = [...new Set(words(question).filter((w) => w.length >= 5).map(stem))];
+  const held = new Set(papers.flatMap((p) => words(`${p.title} ${p.abstract ?? ''}`).flatMap((w) => [w, ...w.split('-')]).map(stem)));
+  return own.length > 0 && own.filter((w) => !held.has(w)).length * 2 >= own.length;
+}
+
 async function build(input) {
   const question = String(input.question ?? input.query ?? '').trim();
   if (!question) throw new InputError('question is required');
@@ -627,6 +639,10 @@ async function build(input) {
         } catch (err) { console.error('correction failed:', err.message); }
       }
       c = withOpening(c);
+      if (offSubject(c.text, question, papers)) {
+        log('off-subject');
+        return { answer: `No study on this subject was found: ${ask.terms.join(', ')}. The papers a search returned only share a word with the question, so none is given. Searched ${read.join(', ')}.${gap}`, source_count: 0, sources: [], brief: clip(`No study found: ${ask.terms.join(' ')}`, 80), method: 'none', studies: [] };
+      }
       if (c.kept >= 2) c = { ...c, text: withNamedResults(c.text, papers, ask.concepts) };
       removed = c.dropped.length;
       if (removed) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
