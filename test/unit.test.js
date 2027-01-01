@@ -1198,6 +1198,13 @@ test('a bare measurement is not searched for as a subject', async () => {
   for (const keep of [['5g'], ['vitamin d'], ['3d printing'], ['2 degrees warming'], ['type 2 diabetes']]) { const c = [keep, ['x']]; assert.equal(withoutMeasures(c), c); }
 });
 
+test('"with the key numbers" says how to answer, and is not searched for', async () => {
+  const { withoutTask } = await import('../src/question.js');
+  assert.deepEqual(withoutTask([['cover crops'], ['soil erosion'], ['key numbers']]), [['cover crops'], ['soil erosion']]);
+  assert.deepEqual(withoutTask([['key findings'], ['urban trees']]), [['urban trees']]);
+  assert.deepEqual(withoutTask([['prime numbers']]), [['prime numbers']]);
+});
+
 test('"A versus B": every point compared gets its plain word and a source on each side', async () => {
   const { pointWords } = await import('../src/question.js');
   const { comparedSides } = await import('../src/retrieve.js');
