@@ -9,9 +9,23 @@ const pageUrl = (t) => `https://en.wikipedia.org/wiki/${encodeURIComponent(t.rep
 const STOP = new Set('the a an of in on at to for from by with and or was were is are be been did does do has have had who whom whose which what when where why how that this man woman person someone his her their its as into than then'.split(' '));
 const words = (s) => String(s).toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !STOP.has(w));
 
-const search = (q, n) => cached(`wks|${n}|${q}`, 12 * 3600_000, async () => (await getJson('Wikipedia', `${API}&list=search&srlimit=${n}&srsearch=${encodeURIComponent(q)}`, { timeoutMs: 8000 })).query?.search?.map((x) => x.title) ?? []);
+/**
+ * Wikipedia says "too busy" in a reply that otherwise looks like a good one. Read as "nothing found" it
+ * would be kept for hours, so it is asked again, and then thrown: a thrown answer is never kept.
+ */
+export async function steady(ask, waits = [400, 1200]) {
+  for (let i = 0; ; i++) {
+    const r = await ask();
+    if (!/busy|ratelimit|maxlag|readonly|internal_api_error|timeout/i.test(r?.error?.code ?? '')) return r;
+    if (i >= waits.length) throw Object.assign(new Error(`Wikipedia: ${r.error.code}`), { upstream: true, busy: true });
+    await new Promise((go) => setTimeout(go, waits[i]));
+  }
+}
+/** A search still refused after that finds nothing this once, and is tried afresh for the next question. */
+const thisOnce = (err) => { if (!err.busy) throw err; console.error(`search passed over: ${err.message}`); return []; };
+const search = (q, n) => cached(`wks|${n}|${q}`, 12 * 3600_000, async () => (await steady(() => getJson('Wikipedia', `${API}&list=search&srlimit=${n}&srsearch=${encodeURIComponent(q)}`, { timeoutMs: 8000 }))).query?.search?.map((x) => x.title) ?? []).catch(thisOnce);
 const article = (t) => cached(`wkt|${t}`, 12 * 3600_000, async () => {
-  const p = (await getJson('Wikipedia', `${API}&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&titles=${encodeURIComponent(t)}`, { timeoutMs: 8000 })).query?.pages?.[0];
+  const p = (await steady(() => getJson('Wikipedia', `${API}&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&titles=${encodeURIComponent(t)}`, { timeoutMs: 8000 }))).query?.pages?.[0];
   return p?.extract ? { title: p.title, text: p.extract.slice(0, 150_000) } : null;
 });
 

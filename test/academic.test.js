@@ -396,3 +396,14 @@ test('a journal named by one everyday word, and "and co-authors", are limits and
   // the same words as a subject are not a journal
   for (const q of ['Find 5 papers on Pain management in Diabetes', 'papers on Brain imaging and Stroke']) assert.equal(readAsk(q).journal, null, q);
 });
+
+test('a "too busy" reply is asked again, and is never taken for "nothing found"', async () => {
+  const { steady } = await import('../src/facts.js');
+  const busy = { error: { code: 'cirrussearch-too-busy-error' } }, good = { query: { search: [{ title: 'Canberra' }] } };
+  let n = 0;
+  assert.equal(await steady(async () => (++n < 3 ? busy : good), [1, 1]), good); assert.equal(n, 3);
+  await assert.rejects(steady(async () => busy, [1, 1]), /too-busy/);
+  // any other reply, a missing page included, is handed on as it is
+  const missing = { error: { code: 'missingtitle' } };
+  assert.equal(await steady(async () => missing, [1]), missing);
+});
