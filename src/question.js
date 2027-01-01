@@ -108,6 +108,12 @@ export function comparedOn(question) {
   return items.length >= 2 && items.length <= 6 && items.every((x) => x.split(/\s+/).length <= 4) ? items : [];
 }
 
+/** A point of comparison with the word papers use for it: "finality model" is written about as "finality", "attack economics" as "attack". */
+export function pointWords(group) {
+  const bare = group[0].replace(/\s+(?:models?|economics|footprints?|profiles?|characteristics|properties|behaviou?rs?|guarantees|assumptions|considerations|aspects|mechanics)$/, '');
+  return bare === group[0] || group.includes(bare) ? group : [...group, bare];
+}
+
 // "non-drug therapies" is a family of treatments: a search on the phrase finds one or two of them
 const NON_DRUG = /\b(?:non-?\s?drug|drug-free|non-?\s?pharmac\w+|without (?:drugs|medication|medicines?))\b/i;
 const NON_DRUG_KINDS = [['exercise', 'physical activity', 'exercise therapy'], ['cognitive behavioral therapy', 'cognitive behavioural therapy', 'cognitive-behavioral', 'cognitive behavioural', 'psychological therapies', 'psychological interventions'], ['mindfulness', 'meditation'], ['acupuncture'], ['spinal manipulation', 'manipulative therapy', 'manual therapy', 'massage']];

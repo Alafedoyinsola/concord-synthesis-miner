@@ -276,7 +276,9 @@ export function comparedSides(papers, ask) {
   const out = [];
   const next = (l) => { const p = l.find((x) => !out.some((y) => y.title === x.title || (y.doi && y.doi === x.doi))); if (p) out.push(p); };
   for (const l of [both, both]) next(l);
-  for (let i = 0; i < 6; i++) for (const l of [sides[1], sides[0], both]) next(l);
+  // each side's papers first on a point none chosen for that side deals with yet
+  const fresh = (i) => { const open = others.filter((g) => !out.some((p) => names([a, b][i], p) && coverage([g], text(p)) === 1)); return open.length ? [...sides[i].filter((p) => open.some((g) => coverage([g], text(p)) === 1)), ...sides[i]] : sides[i]; };
+  for (let i = 0; i < 6; i++) for (const l of [() => fresh(1), () => fresh(0), () => both]) next(l());
   return out.length >= 4 ? out : [...out, ...onBoth.filter((p) => !out.some((x) => x.title === p.title))];
 }
 
@@ -488,7 +490,7 @@ export async function retrieve(given) {
   const compared = ask.versus ? within(Promise.all([
     get('OpenAlex', () => openAlex(ask.versus.map((g) => g[0]), from, { cited: true })),
     ...(sharedKind(ask.versus) ? [[], ['comparison']].map((x) => get('OpenAlex', () => openAlex([...ask.versus.map((g) => words(g[0]).slice(0, -1).join(' ')), ...x], from, { titled: [sharedKind(ask.versus)] }))) : []),
-    ...ask.versus.flatMap((g) => [get('OpenAlex', () => openAlex([g[0]], from, { cited: true, titled: g.slice(0, 5) })), ...ask.on.slice(0, 2).map((o) => get('OpenAlex', () => openAlex([o[0]], from, { titled: g.slice(0, 5) })))]),
+    ...ask.versus.flatMap((g) => [get('OpenAlex', () => openAlex([g[0]], from, { cited: true, titled: g.slice(0, 5) })), ...ask.on.slice(0, 4).map((o) => get('OpenAlex', () => openAlex([o.reduce((x, y) => (x.startsWith(`${y} `) ? y : x), o[0])], from, { titled: g.slice(0, 5) })))]),
   ]), 8000).catch(() => []) : null;
   const pool = (await Promise.all([
     get('PubMed', () => pubMed([`${pm(concepts, 'ti')} AND (systematic review[pt] OR meta-analysis[pt])${pmYears}`, `${pm(concepts, 'tiab')} AND ${pm(concepts.slice(0, 1), 'ti')}${pmYears}`,

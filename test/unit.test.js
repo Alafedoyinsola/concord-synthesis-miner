@@ -1198,6 +1198,21 @@ test('a bare measurement is not searched for as a subject', async () => {
   for (const keep of [['5g'], ['vitamin d'], ['3d printing'], ['2 degrees warming'], ['type 2 diabetes']]) { const c = [keep, ['x']]; assert.equal(withoutMeasures(c), c); }
 });
 
+test('"A versus B": every point compared gets its plain word and a source on each side', async () => {
+  const { pointWords } = await import('../src/question.js');
+  const { comparedSides } = await import('../src/retrieve.js');
+  assert.deepEqual(pointWords(['finality model']), ['finality model', 'finality']);
+  assert.deepEqual(pointWords(['attack economics']), ['attack economics', 'attack']);
+  assert.deepEqual(pointWords(['proving cost']), ['proving cost']);
+  const g = [['proof-of-work'], ['proof-of-stake']];
+  const p = (title, abstract, cites) => ({ title, abstract: `${abstract} ${'We describe the design of the network and report what was measured on it. '.repeat(4)}`, cites, year: 2022, kind: 'study', url: title });
+  const papers = [p('Proof-of-work versus proof-of-stake', 'Energy of proof-of-work and proof-of-stake blockchain consensus.', 90), p('Comparing proof-of-work with proof-of-stake', 'Energy use of proof-of-work and proof-of-stake blockchain consensus.', 80),
+    p('Proof-of-stake energy use', 'Energy of proof-of-stake blockchain consensus.', 900), p('Proof-of-stake energy demand', 'Energy of proof-of-stake blockchain consensus.', 800), p('A finality layer for proof-of-stake', 'Finality in blockchain consensus.', 5),
+    p('Proof-of-work energy use', 'Energy of proof-of-work blockchain consensus.', 900), p('Proof-of-work energy demand', 'Energy of proof-of-work blockchain consensus.', 800), p('Cost of an attack on proof-of-work', 'Attack on blockchain consensus.', 5)];
+  const out = comparedSides(papers, { concepts: g, versus: g, on: [['energy'], ['finality'], ['attack']], question: 'proof-of-work vs proof-of-stake across energy, finality and attack' }).slice(0, 7).map((x) => x.title);
+  assert.ok(out.includes('A finality layer for proof-of-stake') && out.includes('Cost of an attack on proof-of-work'), out.join(' | '));
+});
+
 test('"A versus B": the two sides, the points compared, and sources for both', async () => {
   const { comparedOn, versusAsked } = await import('../src/question.js');
   const { comparedSides, sharedKind } = await import('../src/retrieve.js');

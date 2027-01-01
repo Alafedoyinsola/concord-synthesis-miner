@@ -8,7 +8,7 @@ import { chat, llmEnabled, llmModel } from './llm.js';
 import { onSubject, registeredTrials, sayTotal, totalAsked, trialsNamedIn, withPmids } from './totals.js';
 import { namedPapers } from './named.js';
 import { answerNumbered, numberedStudies } from './pooled.js';
-import { BOTH_SIDES, HARMS_ASKED, asStudied, forAgainst, listedAspects, pairAsked, readQuestion, spellings, stem, topicOnly, treatmentFamily, comparedOn, versusAsked, withoutAspects, withoutTask, withQuantity, words } from './question.js';
+import { BOTH_SIDES, HARMS_ASKED, asStudied, forAgainst, listedAspects, pairAsked, readQuestion, spellings, stem, topicOnly, treatmentFamily, comparedOn, pointWords, versusAsked, withoutAspects, withoutTask, withQuantity, words } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { ownUnits } from './units.js';
@@ -448,7 +448,7 @@ async function plan(ask) {
     const versus = HEALTH_TOPIC.test(ask.question) ? null : versusAsked(ask.question, all);
     if (versus) {
       const rest = all.filter((g) => !versus.includes(g) && !versus.some((v) => g.some((t) => v.includes(t))));
-      const on = [...rest, ...comparedOn(ask.question).filter((x) => !rest.some((g) => g.some((t) => t.includes(x) || x.includes(t)))).map((x) => [x])].slice(0, 5);
+      const on = [...rest.map(pointWords), ...comparedOn(ask.question).map((x) => pointWords([x])).filter((x) => !rest.some((g) => g.some((t) => x.some((w) => t.includes(w) || w.includes(t)))))].slice(0, 5);
       const c = [...versus, ...rest];
       return { ...ask, versus, on, known: planPapers(out), concepts: c, terms: c.map((g) => g[0]) };
     }
