@@ -8,7 +8,7 @@ import { chat, llmEnabled, llmModel } from './llm.js';
 import { onSubject, registeredTrials, sayTotal, totalAsked, trialsNamedIn, withPmids } from './totals.js';
 import { namedPapers } from './named.js';
 import { answerNumbered, numberedStudies } from './pooled.js';
-import { BOTH_SIDES, HARMS_ASKED, asStudied, forAgainst, listedAspects, pairAsked, readQuestion, spellings, topicOnly, treatmentFamily, comparedOn, versusAsked, withoutAspects, withoutTask, withQuantity } from './question.js';
+import { BOTH_SIDES, HARMS_ASKED, asStudied, forAgainst, listedAspects, pairAsked, readQuestion, spellings, stem, topicOnly, treatmentFamily, comparedOn, versusAsked, withoutAspects, withoutTask, withQuantity, words } from './question.js';
 import { answerHits, hitList } from './hits.js';
 import { answerFacts, asksFact } from './facts.js';
 import { ownUnits } from './units.js';
@@ -413,6 +413,23 @@ export function inWords(question, groups) {
   });
 }
 
+/**
+ * Concepts the plan added although the question asks nothing of the kind: a temperature effect in a question
+ * that names no temperature, or the "rate" of something that is already a concept ("erosion rate" beside
+ * "soil erosion"). Each one loosens the title match, so papers off the subject get in.
+ */
+export function withoutUnasked(question, groups) {
+  const q = String(question).toLowerCase();
+  const last = (t) => stem(words(t).at(-1) ?? '');
+  const kept = groups.filter((g, i) => {
+    if (!i) return true;
+    if (/^(?:(?:high|low|elevated) temperatures?|temperature[- ]depend\w*)$/.test(g[0])) return /temperature|thermal|°|\bcryogenic/.test(q);
+    const m = g[0].match(/^(.+) (?:rates?|levels?|amounts?)$/);
+    return !m || q.includes(g[0]) || !groups.some((x) => x !== g && !/ (?:rates?|levels?|amounts?)$/.test(x[0]) && last(x[0]) === last(m[1]));
+  });
+  return kept;
+}
+
 /** Ask the model which concepts to search and what titles call them; the word-list reading is the fallback. */
 async function plan(ask) {
   if (!llmEnabled()) return ask;
@@ -422,7 +439,7 @@ async function plan(ask) {
       { role: 'user', content: ask.question },
     ], { timeoutMs: 9000, maxTokens: 850, light: true });
     let all = withoutTwins(splitMeasure(ask.question, inWords(ask.question, planConcepts(out).slice(0, 4).map((g) => [...new Set(g.map((x) => String(x).toLowerCase().replace(/["():]/g, ' ').replace(/\s+/g, ' ').trim()).filter((x) => x && x.length < 60))].slice(0, 7)).filter((g) => g.length)))).map(withoutBroad).map(spellings).map((g, i) => (i ? withQuantity(g) : g));
-    all = asStudied(ask.question, all);
+    all = withoutUnasked(ask.question, asStudied(ask.question, all));
     const family = treatmentFamily(ask.question, all);
     if (family) return { ...ask, family: true, aspects: family.kinds, known: planPapers(out), concepts: [family.condition], terms: [family.condition[0]] };
     const pair = pairAsked(ask.question, all);

@@ -1250,3 +1250,17 @@ test('a case for and against is searched and written on both sides', async () =>
   assert.ok(out.slice(0, 3).some((x) => /Barriers to the four/.test(x.title)), 'the other side is among the first sources');
   assert.ok(!out.some((x) => /Solar/.test(x.title)));
 });
+
+test('a search plan keeps to what the question asks', async () => {
+  const { withoutUnasked } = await import('../src/synthesis.js');
+  const lead = (q, g) => withoutUnasked(q, g).map((x) => x[0]);
+  const trees = [['urban trees', 'street trees'], ['heat mortality', 'heat-related deaths'], ['temperature-dependent', 'high temperature']];
+  assert.deepEqual(lead('Synthesize findings on urban trees and heat mortality with citations.', trees), ['urban trees', 'heat mortality']);
+  assert.deepEqual(lead('Synthesize findings on cover crops and soil erosion.', [['cover crops'], ['soil erosion'], ['erosion rate']]), ['cover crops', 'soil erosion']);
+  // asked for, so kept
+  const sic = [['sic mosfet'], ['on-resistance'], ['temperature-dependent', 'high temperature']];
+  assert.equal(lead('How does junction temperature affect SiC MOSFET on-resistance?', sic).length, 3);
+  assert.equal(lead('Does no-till farming change the erosion rate and soil erosion?', [['no-till'], ['soil erosion'], ['erosion rate']]).length, 3);
+  assert.equal(lead('Do minimum wages affect jobs?', [['minimum wage'], ['employment rate']]).length, 2);
+  assert.equal(lead('Work on growth', [['high temperature'], ['growth']]).length, 2);
+});
