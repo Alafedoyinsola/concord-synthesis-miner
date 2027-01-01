@@ -35,7 +35,7 @@ export function years(asked, now = new Date().getFullYear()) {
   if (/\bthis year\b/i.test(q)) return { from: now, to: null };
   if (/\b(?:last|past) year\b/i.test(q)) return { from: now - 1, to: null };
   m = q.match(new RegExp(`\\b(?:in|published|from|year|of)\\s+${YEAR}\\b`, 'i')) ?? q.match(new RegExp(`\\b${YEAR}\\s+${PAPER}\\b`, 'i'));
-  m ??= q.match(new RegExp(`\\b${YEAR}\\s+(?:${JOURNALS})\\s+(?:paper|article|study)\\b`));
+  m ??= q.match(new RegExp(`\\b${YEAR}\\s+(?:${JOURNALS}|${ONE_WORD})\\s+(?:paper|article|study)\\b`));
   m ??= q.match(new RegExp(`\\ban?\\s+${YEAR}\\s+(?:[\\w-]+\\s+){1,3}(?:paper|article|study)\\b`, 'i'));
   if (m && ok(+m[1])) return { from: +m[1], to: +m[1] };
   return { from: null, to: null };
@@ -63,6 +63,8 @@ export function coauthorsIn(q, author) {
 }
 
 const JOURNALS = 'Reviews of Modern Physics|Nature(?: [A-Z][a-z]+){0,2}|Science(?: Advances| Translational Medicine)?|Cell(?: [A-Z][a-z]+)?|(?:The )?Lancet(?: (?:(?:&|and) )?[A-Z][a-z]+){0,4}|(?:The )?New England Journal of Medicine|NEJM|JAMA(?: [A-Z][a-z]+){0,2}|(?:The )?BMJ|PNAS|PLOS (?:ONE|Medicine|Biology|Genetics)|Physical Review(?: Letters| [A-EX])?|(?:The )?Journal of [A-Z][\\w ,&-]*?|IEEE Transactions on [A-Z][\\w ,&-]*?|Annals of [A-Z][\\w -]*?';
+// journals named by an everyday word: read as one only where a journal's name stands ("the 2005 Immunity paper", "in the journal Blood")
+const ONE_WORD = 'Immunity|Neuron|Circulation|Gut|Blood|Brain|Pain|Chest|Stroke|Thorax|Heart|Hypertension|Diabetes(?: Care)?|Gastroenterology|Hepatology|Radiology|Neurology|Pediatrics|Genetics|Evolution|Ecology|Development|Oncogene|Bioinformatics|Biometrika|Econometrica|Cognition|eLife|Nucleic Acids Research|Molecular Cell|Cancer (?:Cell|Research|Discovery)|Chemical Reviews|Angewandte Chemie|Advanced Materials|ACS Nano|Nano Letters|Physics Letters [AB]';
 const SEARCHED = new RegExp(`\\b(?:[Ss]earch|[Bb]rowse|[Cc]heck|[Ss]can|[Ll]ook (?:in|through))\\s+(?:the\\s+journal\\s+)?["“]?(${JOURNALS})["”]?\\s+for\\s+`);
 export function journalIn(q) {
   const m = q.match(new RegExp(`\\b(?:in|from)\\s+(?:the\\s+journal\\s+)?["“]?(${JOURNALS})["”]?(?=\\s*(?:[,.?;]|$|\\b(?:on|about|since|from|between|after|before|published|in|that|over|during|by)\\b))`));
@@ -71,7 +73,8 @@ export function journalIn(q) {
   if (searched) return searched[1].trim();
   // "the 1976 IEEE Transactions on Information Theory paper"
   const before = m ? null : q.match(new RegExp(`\\b(?:the|a|an|this|that)\\s+(?:${YEAR}\\s+)?(${JOURNALS})\\s+(?:paper|article|study)\\b`, 'i'));
-  const n = (m?.[1] ?? (before && /^[A-Z]/.test(before[2]) ? before[2] : null))?.trim() ?? null;
+  const word = m || before ? null : q.match(new RegExp(`\\b${YEAR}\\s+(${ONE_WORD})\\s+(?:paper|article|study)\\b`))?.[2] ?? q.match(new RegExp(`\\bjournal\\s+["“]?(${ONE_WORD})\\b`))?.[1];
+  const n = (word ?? m?.[1] ?? (before && /^[A-Z]/.test(before[2]) ? before[2] : null))?.trim() ?? null;
   return n === 'NEJM' ? 'New England Journal of Medicine' : n === 'PNAS' ? 'Proceedings of the National Academy of Sciences' : n;
 }
 
@@ -121,7 +124,7 @@ export function topicOf(question, { author = null, journal = null, coauthors = [
   let t = ` ${String(question).replace(/\s+/g, ' ').trim()} `;
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   for (const c of coauthors) t = t.replace(new RegExp(`\\s*(?:,\\s*(?:and\\s+)?|and\\s+|&\\s*)${esc(c)}`), ' ');
-  if (author) t = t.replace(new RegExp(`\\b(?:that|which)\\s+${esc(author)}(?:\\s+et al\\.?|\\s+and (?:colleagues|co-?workers))?\\s+(?:published|wrote|authored)\\b`), ' ').replace(new RegExp(`(by ${esc(author)})\\s+(?:et al\\.?|and (?:colleagues|co-?workers))`, 'i'), '$1');
+  if (author) t = t.replace(new RegExp(`\\b(?:that|which)\\s+${esc(author)}(?:\\s+et al\\.?|\\s+and (?:colleagues|co-?workers|co-?authors))?\\s+(?:published|wrote|authored)\\b`), ' ').replace(new RegExp(`(by ${esc(author)})\\s*,?\\s+(?:et al\\.?|(?:and|with) (?:(?:his|her|their|other|several)\\s+)?(?:colleagues|co-?workers|co-?authors|collaborators|others|team)\\b)`, 'i'), '$1');
   if (journal) t = t.replace(new RegExp(`\\b(?:${YEAR}\\s+)?${esc(journal)}(?=\\s+(?:paper|article|study)\\b)`), ' ');
   if (author) t = t.replace(new RegExp(`\\b(?:written |authored |co-?authored |published )?by (?:(?:dr|prof|professor)\\.? )?${author.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i'), ' ').replace(`${author}'s`, ' ').replace(`${author}’s`, ' ');
   if (author) t = t.replace(new RegExp(`\\b(?:what|which)\\b[^.?]{0,30}?\\b(?:has|have|did|does)\\s+(?:(?:dr|prof|professor)\\.? )?${author.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(?:publish|published|write|written|author|authored|co-?authored)\\b\\s*(?:on|about|regarding)?`, 'i'), ' ');

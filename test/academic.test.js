@@ -387,3 +387,12 @@ test('the record of one titled paper comes alone, with the details asked for', a
   for (const other of [`Find papers similar to "${title}" with DOI and year.`, `List 3 papers citing "${title}" with their DOI.`, `"${title}"`]) assert.equal(recordOnly(list, readAsk(other), other), null, other);
   assert.equal(recordOnly([list[2]], readAsk(q), q), null);
 });
+
+test('a journal named by one everyday word, and "and co-authors", are limits and not part of the subject', () => {
+  const a = readAsk('Look for the 2005 Immunity paper by Katalin Karik\u00f3, Drew Weissman and co-authors about how modifying RNA nucleosides changes recognition by Toll-like receptors. What are the title and DOI?');
+  assert.equal(a.author, 'Katalin Karik\u00f3'); assert.deepEqual(a.coauthors, ['Drew Weissman']);
+  assert.equal(a.journal, 'Immunity'); assert.equal(a.from, 2005); assert.equal(a.to, 2005); assert.equal(a.placed, true);
+  assert.doesNotMatch(a.topic, /immunity|co-authors|2005/i);
+  // the same words as a subject are not a journal
+  for (const q of ['Find 5 papers on Pain management in Diabetes', 'papers on Brain imaging and Stroke']) assert.equal(readAsk(q).journal, null, q);
+});
