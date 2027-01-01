@@ -1205,6 +1205,13 @@ test('papers that only share a word with a made-up subject are not given as sour
   assert.equal(offSubject(draft, 'zorblax fluid and quantum toenails', papers), true);
   assert.equal(offSubject('The sources do not mention costs, but quantum algorithms speed up fluid simulation [1].', 'Do quantum algorithms speed up fluid dynamics?', papers), false);
   assert.equal(offSubject('Quantum algorithms simulate fluids [1].', 'zorblax fluid and quantum toenails', papers), false);
+  // judged from the papers alone, whatever the model writes
+  const { noneOnSubject } = await import('../src/synthesis.js');
+  const made = ['zorblax', 'fluid', 'quantum', 'toenails'];
+  assert.equal(noneOnSubject('zorblax fluid and quantum toenails', made, ['zorblax fluid', 'quantum fluid', 'quantum'], papers), true);
+  assert.equal(noneOnSubject('Do quantum algorithms speed up fluid dynamics?', ['quantum', 'algorithms', 'speed', 'fluid', 'dynamics'], [], papers), false);
+  const stones = [{ title: 'Nephrolithiasis and hydration', abstract: 'Water intake prevents nephrolithiasis.' }];
+  assert.equal(noneOnSubject('kidney stones and drinking', ['kidney', 'stones', 'drinking'], ['kidney stones', 'nephrolithiasis'], stones), false, 'another name counts');
 });
 
 test('"with the key numbers" says how to answer, and is not searched for', async () => {

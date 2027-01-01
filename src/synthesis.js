@@ -533,10 +533,30 @@ const NOT_COVERED = /\b(?:(?:do|does|did) not (?:directly )?(?:discuss|address|m
  * or more of the question's own words: the papers only share a word with it, so none was found.
  */
 export function offSubject(text, question, papers) {
-  if (!NOT_COVERED.test(sentences(String(text))[0] ?? '')) return false;
+  return NOT_COVERED.test(sentences(String(text))[0] ?? '') && halfMissing(question, papers.map(stemsOf));
+}
+const stemsOf = (p) => new Set(words(`${p.title} ${p.abstract ?? ''}`).flatMap((w) => [w, ...w.split('-')]).map(stem));
+function halfMissing(question, held) {
   const own = [...new Set(words(question).filter((w) => w.length >= 5).map(stem))];
-  const held = new Set(papers.flatMap((p) => words(`${p.title} ${p.abstract ?? ''}`).flatMap((w) => [w, ...w.split('-')]).map(stem)));
-  return own.length > 0 && own.filter((w) => !held.has(w)).length * 2 >= own.length;
+  return own.length > 0 && own.filter((w) => !held.some((h) => h.has(w))).length * 2 >= own.length;
+}
+/**
+ * The same, judged before anything is written and so whatever the model would say: no paper holds both words of
+ * any pair the question puts side by side ("urban trees"), nor a topic word that stands alone, nor another name
+ * for one. A search term made only of the question's own words ("fluid" for "zorblax fluid") is not another name.
+ * topics: the question's topic words, as readQuestion gives them.
+ */
+export function noneOnSubject(question, topics, terms, papers) {
+  const parts = (t) => words(t).flatMap((w) => w.split('-')).filter(Boolean).map(stem);
+  const topic = new Set(topics.flatMap(parts));
+  const runs = [[]];
+  for (const w of parts(question)) { if (topic.has(w)) runs.at(-1).push(w); else if (runs.at(-1).length) runs.push([]); }
+  const named = runs.flatMap((r) => (r.length < 2 ? r.map((w) => [w]) : r.slice(1).map((w, i) => [r[i], w])));
+  if (!named.length || !papers.length) return false;
+  const asked = new Set(parts(question));
+  const other = terms.map(parts).filter((t) => t.some((w) => !asked.has(w)));
+  const held = papers.map(stemsOf);
+  return ![...named, ...other].some((t) => held.some((h) => t.every((w) => h.has(w)))) && halfMissing(question, held);
 }
 
 async function build(input) {
@@ -618,6 +638,12 @@ async function build(input) {
     return { answer: `${what} Searched ${read.join(', ')}.${gap}`, source_count: papers.length, sources: papers.map((p) => p.url), brief: clip(`Too few studies: ${ask.terms.join(' ')}`, 80), method: 'none', studies: papers.map(pub) };
   }
 
+  const notFound = () => {
+    log('off-subject');
+    return { answer: `No study on this subject was found: ${ask.terms.join(', ')}. The papers a search returned only share a word with the question, so none is given. Searched ${read.join(', ')}.${gap}`, source_count: 0, sources: [], brief: clip(`No study found: ${ask.terms.join(' ')}`, 80), method: 'none', studies: [] };
+  };
+  if (!papers.some((p) => p.named) && noneOnSubject(question, read0.concepts.map((c) => c[0]), ask.concepts.flat(), papers)) return notFound();
+
   let body = null;
   let used = papers;
   let method = 'quoted';
@@ -639,10 +665,7 @@ async function build(input) {
         } catch (err) { console.error('correction failed:', err.message); }
       }
       c = withOpening(c);
-      if (offSubject(c.text, question, papers)) {
-        log('off-subject');
-        return { answer: `No study on this subject was found: ${ask.terms.join(', ')}. The papers a search returned only share a word with the question, so none is given. Searched ${read.join(', ')}.${gap}`, source_count: 0, sources: [], brief: clip(`No study found: ${ask.terms.join(' ')}`, 80), method: 'none', studies: [] };
-      }
+      if (offSubject(c.text, question, papers)) return notFound();
       if (c.kept >= 2) c = { ...c, text: withNamedResults(c.text, papers, ask.concepts) };
       removed = c.dropped.length;
       if (removed) console.log(JSON.stringify({ removed: c.dropped.map((x) => clip(x, 200)) }));
