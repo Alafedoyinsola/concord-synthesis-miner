@@ -142,7 +142,8 @@ export function recordOnly(papers, ask, question) {
   if (!ask.title || ask.asked || /\b(?:related|similar|other|more|further)\b|\b(?:papers|articles|studies|works)\b|\bcit(?:es|ing)\b/i.test(rest)) return null;
   if (!/\b(?:DOI|year|journal|venue|authors?|record|metadata|details|reference|citation|published)\b/i.test(rest)) return null;
   const same = papers.filter((p) => p.exact);
-  return same.length ? same.slice(0, 2) : null;
+  // a longer title that only begins the same way is another paper
+  return same.length ? [same[0], ...same.slice(1).filter((p) => squash(p.title) === squash(same[0].title)).slice(0, 1)] : null;
 }
 
 /** The details asked for, one to a line, when several are. */

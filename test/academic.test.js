@@ -380,9 +380,10 @@ test('the record of one titled paper comes alone, with the details asked for', a
   const { askedList, recordOnly } = await import('../src/academic/search.js');
   const title = 'Night storage of tram current in rooftop flywheels';
   const list = [P({ title, exact: true, known: true, doi: '10.1/t' }), P({ title: 'Flywheels in trams' }), P({ title, exact: true, known: true, journal: null, doi: '10.2/pre' })];
+  list.splice(1, 0, P({ title: `${title} in Oslo`, exact: true, known: true, doi: '10.3/longer' }));
   const q = `Pull up the record for '${title}' — I need the DOI, year, journal name, and lead author.`;
   assert.deepEqual(recordOnly(list, readAsk(q), q).map((p) => p.doi), ['10.1/t', '10.2/pre']);
   assert.equal(askedList(list[0], q, title), '- DOI: 10.1/t\n- Year: 2024\n- Journal: Sleep\n- Lead author: Ann B. Lee');
   for (const other of [`Find papers similar to "${title}" with DOI and year.`, `List 3 papers citing "${title}" with their DOI.`, `"${title}"`]) assert.equal(recordOnly(list, readAsk(other), other), null, other);
-  assert.equal(recordOnly([list[1]], readAsk(q), q), null);
+  assert.equal(recordOnly([list[2]], readAsk(q), q), null);
 });
