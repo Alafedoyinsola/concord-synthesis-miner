@@ -133,6 +133,27 @@ export function askedFacts(p, question) {
   return doi || first ? `${doi && first ? `${doi} and its ${first}` : doi || first}` : '';
 }
 
+/**
+ * "Pull up the record for 'T': I need the DOI, year and journal": one paper's details are wanted, so only the
+ * records with that very title are given (two when a preprint shares it), not others on its subject.
+ */
+export function recordOnly(papers, ask, question) {
+  const rest = String(question).replace(ask.title ?? '', ' ');
+  if (!ask.title || ask.asked || /\b(?:related|similar|other|more|further)\b|\b(?:papers|articles|studies|works)\b|\bcit(?:es|ing)\b/i.test(rest)) return null;
+  if (!/\b(?:DOI|year|journal|venue|authors?|record|metadata|details|reference|citation|published)\b/i.test(rest)) return null;
+  const same = papers.filter((p) => p.exact);
+  return same.length ? same.slice(0, 2) : null;
+}
+
+/** The details asked for, one to a line, when several are. */
+export function askedList(p, question, title = '') {
+  const q = String(question).replace(title ?? '', ' ');
+  const out = [[/\bDOIs?\b/i, 'DOI', p.doi], [/\b(?:year|when|dates?)\b/i, 'Year', p.year], [/\b(?:journal|venue)\b/i, 'Journal', p.journal],
+    [/\b(?:first|lead) authors?\b/i, 'Lead author', p.authors?.[0]], [/(?<!\b(?:first|lead) )\bauthors?\b/i, 'Authors', p.authors?.slice(0, 15).join(', ')]]
+    .filter(([re]) => re.test(q)).map(([, label, v]) => `- ${label}: ${v || 'not given in the record'}`);
+  return out.length > 1 ? out.join('\n') : '';
+}
+
 /** Asked who introduced something, of two named papers a year apart and about as much cited the earlier one is it. */
 export function earliestFirst(all, ask) {
   // a retraction or correction notice repeats the paper's title: the paper comes before it
@@ -476,7 +497,8 @@ export async function academicSearch(input) {
     if (r) { console.log(JSON.stringify({ as: clip(question, 1000), topic: `introduced: ${r.brief}`, sources: r.source_count, of: r.total_matches, ms: Date.now() - t0 })); return r; }
   }
   const { papers: found, read, failed, groups, exact, total: indexed } = await find(ask);
-  const papers = doiFirst(found, question);
+  const only = recordOnly(found, ask, question);
+  const papers = only ?? doiFirst(found, question);
   const wanted = ask.doi || ask.pmid || ask.arxiv || ((ask.single || (exact && !ask.asked)) && papers[0]?.known) ? (ask.doi || ask.pmid || ask.arxiv ? 1 : 3) : ask.count;
   let top = papers.slice(0, wanted), states = null, dropped = [];
   if (/\bretract/i.test(question) && top.length) {
@@ -506,7 +528,8 @@ export async function academicSearch(input) {
   };
   const first = top[0];
   const one = Boolean(ask.doi || ask.pmid || ask.arxiv);
-  const total = one ? 1 : Math.max(indexed ?? 0, papers.length);
+  const details = only ? askedList(first, question, ask.title) : '';
+  const total = one || only ? papers.length : Math.max(indexed ?? 0, papers.length);
   const listed = early ? await early : catalogue && first.doi && (one || first.exact) ? await openCitations(first.doi) : '';
   const facts = ask.doi ? '' : askedFacts(first, question);
   const plain1 = `It is "${clip(first.title, 48)}" (${clip(surnameOf(first), 16)}, ${first.year ?? 'n.d.'}).`;
@@ -516,7 +539,7 @@ export async function academicSearch(input) {
   // one paper is asked about, and one stands far above the rest: that is the one meant
   const meant = Boolean(facts && ask.single && !ask.asked && (first.cites ?? 0) >= 100 && (first.cites ?? 0) >= 3 * Math.max(0, ...top.slice(1).map((p) => p.cites ?? 0)));
   const lead = ask.doi || ask.pmid || ask.arxiv ? `The record is "${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${first.authors?.length ? ` The first author is ${first.authors[0]}${first.authors.length > 3 ? `; all authors: ${first.authors.slice(0, 15).join(', ')}` : ''}.` : ''}`
-    : ((ask.single || ask.first || first.exact) && first.known) || meant ? `The paper is ${first.exact && (ask.title || words(ask.topic).length > 5) ? '' : 'most likely '}"${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${facts ? ` Its ${facts}.` : ''}${top.length > 1 ? ' Related papers follow it.' : ''}`
+    : ((ask.single || ask.first || first.exact) && first.known) || meant ? `The paper is ${first.exact && (ask.title || words(ask.topic).length > 5) ? '' : 'most likely '}"${first.title}" by ${names(first.authors)} (${first.year}${first.journal ? `, ${first.journal}` : ''}).${details ? `\n\n${details}` : facts ? ` Its ${facts}.` : ''}${top.length > 1 ? (only ? '\n\nAnother record has the same title and is listed second.' : ' Related papers follow it.') : ''}`
       : `${top.length === 1 ? 'One paper' : `${top.length} papers`}${subject}${limits ? ` (${limits})` : ''}, ${ask.cited ? 'most cited first' : 'most relevant first'}:`;
   const short = ask.asked && top.length < ask.asked ? ` Only ${top.length} met every limit, of the ${ask.asked} asked for.` : '';
   return {
