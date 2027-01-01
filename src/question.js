@@ -157,6 +157,12 @@ const FOR_AGAINST = /\b(?:for\s+(?:and|or)\s+against|pros\s+and\s+cons|advantage
  * the question never names ("nuclear power adoption"). The case for and against something has one topic.
  */
 export const forAgainst = (question) => FOR_AGAINST.test(question);
+/** What titles call the two sides of a case for and against something, and the reviews that weigh them. */
+export const BOTH_SIDES = [
+  ['benefits', 'impact', 'outcomes', 'effects', 'advantages', 'improves', 'improvements'],
+  ['challenges', 'barriers', 'resistance', 'drawbacks', 'limitations', 'concerns', 'critique', 'obstacles', 'pitfalls', 'trade-offs'],
+  ['review', 'systematic review', 'meta-analysis', 'evidence'],
+];
 export function topicOnly(question, concepts, listed = true) {
   if (listed && FOR_AGAINST.test(question)) return concepts.slice(0, 1);
   const text = ` ${words(question).map(stem).join(' ')} `;

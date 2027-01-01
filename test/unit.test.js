@@ -1238,3 +1238,15 @@ test('a comparison keeps no direction that its source does not state', async () 
   assert.deepEqual([out.kept, out.lostOpening, out.dropped.length], [2, true, 1]);
   assert.equal(withoutInventedDirection(c, papers, null), c);
 });
+
+test('a case for and against is searched and written on both sides', async () => {
+  const { BOTH_SIDES } = await import('../src/question.js');
+  const { sidesNote } = await import('../src/synthesis.js');
+  const { byAspect } = await import('../src/retrieve.js');
+  assert.match(sidesNote('What are the main arguments for and against a four-day work week?'), /main arguments for.*main arguments against/s);
+  assert.equal(sidesNote('Does a four-day work week raise productivity?'), '');
+  const p = (title, cites) => ({ title, abstract: title + '. ' + 'Text on the subject. '.repeat(12), year: 2024, cites, kind: 'study', url: title });
+  const out = byAspect([p('Four-day work week impact on staff', 90), p('Four-day work week outcomes in firms', 80), p('Barriers to the four-day work week', 1), p('Four-day work week: a systematic review', 3), p('Solar power barriers', 999)], { concepts: [['four-day work week']], aspects: BOTH_SIDES, question: 'arguments for and against a four-day work week' });
+  assert.ok(out.slice(0, 3).some((x) => /Barriers to the four/.test(x.title)), 'the other side is among the first sources');
+  assert.ok(!out.some((x) => /Solar/.test(x.title)));
+});
