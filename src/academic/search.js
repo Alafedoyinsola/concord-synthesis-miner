@@ -208,6 +208,13 @@ export function together(topic, s) {
   return pairs.filter((p) => t.includes(p)).length / pairs.length;
 }
 
+/** An abstract mostly in another alphabet than the question's tells its reader nothing. */
+export const unreadable = (abstract, asked) => {
+  const letters = String(abstract ?? '').match(/\p{L}/gu) ?? [], latin = (s) => s.filter((c) => /\p{Script=Latin}/u.test(c)).length;
+  const q = String(asked ?? '').match(/\p{L}/gu) ?? [];
+  return letters.length > 40 && latin(q) > q.length / 2 && latin(letters) < letters.length / 2;
+};
+
 export function order(papers, ask, groups, now = new Date().getFullYear()) {
   // a title with every word of the subject is on the subject, whatever wordings a model added
   const own = groups.length ? keyWords(ask.topic ?? '').map((w) => [w]) : [];
@@ -222,6 +229,7 @@ export function order(papers, ask, groups, now = new Date().getFullYear()) {
     if (ask.first) n += fame * 1.1;
     if (ask.latest && !ask.first) n += Math.max(0, 3 - (now - (p.year ?? 0))) * 0.6;
     if (/\bprotocol\b/i.test(p.title) || isMeetingAbstract(p)) n -= 3;
+    if (unreadable(p.abstract, ask.topic)) n -= 4;
     return { p, n, inTitle, inAll };
   });
   // a paper on half the subject is not on the subject; the bar drops only when nothing clears it

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readAsk } from '../src/academic/ask.js';
-import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, sayScope, together, sayChecked, evidenceLimits, withCounts, doiFirst } from '../src/academic/search.js';
+import { academicSearch, allowed, merge, order, readPlan, sameTitle, pointOf, sayScope, together, sayChecked, evidenceLimits, withCounts, doiFirst, unreadable } from '../src/academic/search.js';
 import { tieNotices } from '../src/academic/status.js';
 
 test('a request for papers is read into its topic and its limits', () => {
@@ -416,4 +416,15 @@ test('"focusing on research published between ..." and years said twice are not 
   // a year or a focus that is the subject stays
   assert.equal(readAsk('Find papers on the Paris Olympics 2024', 2027).topic, 'Paris Olympics 2024');
   assert.equal(readAsk('Find papers on cover crops, focusing on soil carbon, published in 2021', 2027).topic, 'cover crops, soil carbon');
+});
+
+test('a paper whose abstract is in another alphabet does not lead an English question', () => {
+  const mk = (title, abstract, cites) => ({ title, abstract, cites, year: 2022, journal: 'J', places: [0], type: 'article' });
+  const greek = mk('Climate change and Arctic sea ice extent', 'Η κλιματική αλλαγή είναι ένα φαινόμενο που απασχολεί τις τελευταίες δεκαετίες ολοένα και περισσότερο την ανθρωπότητα. Arctic sea ice extent, climate change.', 0);
+  const english = mk('Arctic sea ice extent under climate change', 'We measure Arctic sea ice extent and how climate change alters it over four decades of records.', 3);
+  const groups = [['Arctic sea ice'], ['climate change']];
+  assert.equal(order([greek, english], { topic: 'climate change on Arctic sea ice extent', count: 5 }, groups, 2027)[0], english);
+  // still listed, and asked for in Greek it loses nothing
+  assert.equal(order([greek, english], { topic: 'climate change on Arctic sea ice extent', count: 5 }, groups, 2027).length, 2);
+  assert.equal(unreadable(greek.abstract, 'κλιματική αλλαγή'), false);
 });
