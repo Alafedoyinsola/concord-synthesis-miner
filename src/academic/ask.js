@@ -192,6 +192,8 @@ export function readAsk(question, now = new Date().getFullYear()) {
     first: /\b(?:introduc(?:ed|ing)|first (?:described|proposed|reported|paper)|original(?:ly)?|seminal|landmark|foundational|proposed|pioneer\w*|classic)\b/i.test(q),
     cited: /\b(?:(?:most|highly|top|widely|heavily)[- ]cited|(?:most|highest)(?: number of)? citations?|by citations?(?: counts?)?|influential)\b/i.test(q),
     latest: /\b(?:latest|newest|most recent|recent(?:ly)?|up[- ]to[- ]date|state[- ]of[- ]the[- ]art|current)\b/i.test(q),
+    // "recent papers" with no years given: the last five years come first
+    recent: !title && !span.from && !span.to && new RegExp(`\\b(?:latest|newest|(?:most )?recent)\\s+(?:(?!years?|months?|decades?)[\\w-]+,?\\s+){0,5}?${PAPER}\\b|\\b(?:published|released) recently\\b|\\brecently published\\b|\\bmost recent first\\b|\\bnewest first\\b`, 'i').test(q),
     peerReviewed: /\bpeer[- ]review/i.test(q) || /\b(?:no|not|without|excluding|exclude)\b[^.?]{0,12}\bpreprints?\b/i.test(q),
     open: /\b(?:open[- ]access|free(?:ly)? (?:available|full text|to read)|free full[- ]text)\b/i.test(q),
   };

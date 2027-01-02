@@ -215,6 +215,9 @@ export const unreadable = (abstract, asked) => {
   return letters.length > 40 && latin(q) > q.length / 2 && latin(letters) < letters.length / 2;
 };
 
+/** How many years back still counts as recent. */
+const RECENT = 5;
+
 export function order(papers, ask, groups, now = new Date().getFullYear()) {
   // a title with every word of the subject is on the subject, whatever wordings a model added
   const own = groups.length ? keyWords(ask.topic ?? '').map((w) => [w]) : [];
@@ -239,11 +242,14 @@ export function order(papers, ask, groups, now = new Date().getFullYear()) {
   // the very paper named stands first, however little known; a short subject may also be some book's title
   const named = (x) => Number(Boolean(x.p.exact && (ask.title || ask.single || words(ask.topic).length > 5)));
   kept.sort((a, b) => named(b) - named(a) || b.n - a.n);
+  const fresh = (x) => (x.p.year ?? 0) >= now - RECENT;
   if (ask.cited && !ask.first) {
     // "most cited" is a fact to be sorted by, among papers whose title is on the subject
     const on = kept.filter((x) => x.p.known || x.inTitle >= (groups.length > 2 ? 0.66 : 1));
     kept = [...on.sort((a, b) => (b.p.cites ?? 0) - (a.p.cites ?? 0)), ...kept.filter((x) => !on.includes(x))];
   }
+  // asked for recent papers, an old one is no answer however much cited
+  if (ask.recent && !ask.first) kept = [...kept.filter((x) => named(x) || fresh(x)), ...kept.filter((x) => !named(x) && !fresh(x))];
   return kept.map((x) => x.p);
 }
 
@@ -320,6 +326,8 @@ export async function find(ask) {
       // papers with hundreds of authors make an author's list slow to send
       size: ask.author ? 12 : 25 })],
   ];
+  // the best-matching papers are mostly old: recent ones are searched for on their own
+  if (topic && ask.recent && !ask.first) jobs.push(['OpenAlex', () => openAlex({ query: topic + kindWords, filters: [...limits, `publication_year:${new Date().getFullYear() - RECENT}-`] }).catch(() => [])]);
   // the field writes "direct air capture"
   if (topic && dac.test(topic)) jobs.push(['OpenAlex', () => openAlex({ query: topic.replace(dac, 'direct air capture').replace(/\benergetics\b/i, 'energy') + kindWords, filters: limits })]);
   if (topic) jobs.push(['OpenAlex', () => openAlex({ title: keyWords(topic).slice(0, 6).join(' '), filters: limits, sort: 'cited_by_count:desc' })]);

@@ -440,3 +440,16 @@ test('a database to query, the number of records and what to report are no part 
   assert.match(readAsk('Find papers on query optimisation and list the first three papers on join ordering', 2027).topic, /join ordering/);
   assert.match(readAsk('Papers on gender bias in school report cards').topic, /report cards/);
 });
+
+test('asked for recent papers, those of the last five years come before much-cited old ones', () => {
+  const a = readAsk('Find 3 recent papers on coral bleaching', 2027);
+  assert.equal(a.recent, true);
+  for (const q of ['Find papers on coral bleaching', 'recent papers on coral bleaching since 2010', 'Which paper first described recent coral bleaching in Fiji?', 'papers on coral bleaching from the last 20 years']) assert.equal(readAsk(q, 2027).recent, false, q);
+  const p = (title, year, cites) => ({ title, year, cites, abstract: 'We studied coral bleaching.', journal: 'J', places: [0] });
+  const list = [p('Coral bleaching and reefs', 1999, 4678), p('Coral bleaching in 2024', 2024, 90)];
+  const groups = [['coral'], ['bleaching']];
+  const years = (ask) => order(list, ask, groups, 2027).map((x) => (x.p ?? x).year);
+  assert.deepEqual(years(a), [2024, 1999]);
+  assert.deepEqual(years(readAsk('most cited recent papers on coral bleaching', 2027)), [2024, 1999]);
+  assert.deepEqual(years(readAsk('papers on coral bleaching', 2027)), [1999, 2024]);
+});
