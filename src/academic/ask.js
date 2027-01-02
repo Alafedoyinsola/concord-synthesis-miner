@@ -130,7 +130,12 @@ export function topicOf(question, { author = null, journal = null, coauthors = [
   if (author) t = t.replace(new RegExp(`\\b(?:what|which)\\b[^.?]{0,30}?\\b(?:has|have|did|does)\\s+(?:(?:dr|prof|professor)\\.? )?${author.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+(?:publish|published|write|written|author|authored|co-?authored)\\b\\s*(?:on|about|regarding)?`, 'i'), ' ');
   if (journal && SEARCHED.test(t)) t = t.replace(SEARCHED, 'Find ');
   if (journal) t = t.replace(new RegExp(`\\b(?:published )?(?:in|from) (?:the journal )?["“]?${journal.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}["”]?`, 'i'), ' ');
+  // years said again at the end ("... published between 2022 and 2023. 2022 2023") only repeat the limit
+  for (let m; (m = t.match(/[\s.,;]+((?:19|20)\d{2})[\s.,;]*$/)) && t.slice(0, m.index).includes(m[1]);) t = `${t.slice(0, m.index)} `;
   for (const re of STRIP) t = t.replace(re, ' ');
+  // "..., focusing on research [published between ...]" names no subject once the years are out
+  t = t.replace(/[,;]?\s*\b(?:(?:with\s+)?(?:a\s+|an\s+|the\s+)?(?:particular\s+|special\s+)?focus(?:ing|ed)?|concentrating)\s+on\s+(?:(?:the|only|recent|latest|new|current|academic|scholarly|scientific|peer[- ]reviewed)\s+)*(?:research|studies|papers|articles|publications|literature|work|works)\s*(?=[.,;?!]|$)/gi, ' ')
+    .replace(/,\s*(?:focus(?:ing|ed)|with (?:a|the) focus|concentrating)\s+on\s+/gi, ', ');
   // a second sentence that only gives instructions
   t = t.split(/(?<=[.?!])\s+(?=[A-Z])/).filter((s, i) => i === 0 || !/^\s*(?:(?:can|could|would|will) you\b|(?:what|which) (?:is|are|was) (?:it|its|the) ?(?:exact |full |correct )?(?:title|doi|paper|name|authors?)|(?:full |exact )?(?:title|doi|authors?)\b[^.?]{0,40}[.?]?\s*$|please|include|give|list|provide|return|only|exclude|focus|limit|sort|cite|prefer|use|do not|don['’]t|i need|each|for each)\b/i.test(s)).join(' ');
   for (let i = 0; i < 3; i++) for (const re of LEAD) t = t.replace(re, ' ');

@@ -407,3 +407,13 @@ test('a "too busy" reply is asked again, and is never taken for "nothing found"'
   const missing = { error: { code: 'missingtitle' } };
   assert.equal(await steady(async () => missing, [1]), missing);
 });
+
+test('"focusing on research published between ..." and years said twice are not part of the subject', () => {
+  const r = readAsk('recent academic articles discussing the impact of climate change on Arctic sea ice extent, focusing on research published between 2022 and 2023. 2022 2023', 2027);
+  assert.equal(r.topic, 'climate change on Arctic sea ice extent');
+  assert.deepEqual([r.from, r.to], [2022, 2023]);
+  assert.equal(readAsk('Find papers on urban heat islands with a focus on recent studies.', 2027).topic, 'urban heat islands');
+  // a year or a focus that is the subject stays
+  assert.equal(readAsk('Find papers on the Paris Olympics 2024', 2027).topic, 'Paris Olympics 2024');
+  assert.equal(readAsk('Find papers on cover crops, focusing on soil carbon, published in 2021', 2027).topic, 'cover crops, soil carbon');
+});
