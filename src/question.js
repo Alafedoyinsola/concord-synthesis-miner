@@ -80,14 +80,22 @@ export function pairAsked(question, groups) {
 
 /** The two concept groups a question sets against each other ("A vs B", "compare A with B"), or null. */
 export function versusAsked(question, groups) {
-  const q = String(question).toLowerCase().replace(/[`"'“”‘’*]/g, '').replace(/\s+/g, ' ');
+  // "Open-Weight LLMs (Llama/Qwen/Mistral)": what stands in brackets is other names or examples of that side
+  const inside = [];
+  const q = String(question).toLowerCase().replace(/[`"'“”‘’*]/g, '').replace(/\s*\(([^()]*)\)/g, (_, s) => `‹${inside.push(s) - 1}›`).replace(/\s+/g, ' ');
   const m = q.match(/^(.*?)\s(?:vs\.?|versus|compared (?:with|to|against))\s(.*)$/) ?? q.match(/\b(?:compar(?:e|ing|ison (?:of|between))|differences? between)\s(.*?)\s(?:and|with|to|against)\s(.*)$/);
   if (!m) return null;
+  const given = (t) => [...t.matchAll(/‹(\d+)›/g)].flatMap((x) => inside[x[1]].replace(/^(?:e\.?g\.?|such as|like|including|i\.?e\.?),?\s+/, '').split(/\s*[/,;]\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+/)).map((x) => x.trim()).filter((x) => x.length > 2 && x.split(' ').length <= 3 && /^[a-z][a-z0-9 .+-]*$/.test(x) && !/^(?:etc\.?|others?)$/.test(x)).slice(0, 4);
+  const plain = (t) => t.replace(/‹\d+›/g, '');
+  // only the first side's own brackets, and those at the head of the second
+  const names = [given(m[1]), given(m[2].split(/[,.?;:]|\s(?:on|across|for|in|as|at|by|with|when|regarding|considering|under|to|over)\s/)[0])];
+  const withNames = (g, i) => (names[i].some((t) => !g.includes(t)) ? [...new Set([g[0], ...names[i], ...g.slice(1)])].slice(0, 7) : g);
+  [m[1], m[2]] = [plain(m[1]), plain(m[2])];
   const before = m[1].split(' ').slice(-6).join(' '); const after = m[2].split(' ').slice(0, 6).join(' ');
   // the group named closest to the word that sets them against each other
   const nearest = (text, end) => groups.map((g) => ({ g, at: Math.max(...g.filter((t) => t.length > 2).map((t) => { const i = end ? text.lastIndexOf(t) : text.indexOf(t); return i < 0 ? -1e9 : end ? i + t.length : -i; }), -1e9) })).filter((x) => x.at > -1e9).sort((x, y) => y.at - x.at)[0]?.g;
   const a = nearest(before, true); const b = nearest(after, false);
-  if (a && b && a !== b) return [a, b];
+  if (a && b && a !== b) return [withNames(a, 0), withNames(b, 1)];
   // the plan may take the two for one subject, or leave one out: then the question's own words name them
   if (!a && !b) return null;
   const tidy = (t) => t.replace(/^.*\b(?:synthesi[sz]e|compare|comparing|comparison (?:of|between)|between|evaluate|assess|review|summari[sz]e|analy[sz]e|contrast)\s+/, '').replace(/^(?:the|how|do|does|is|are)\s+/, '').trim();
@@ -98,7 +106,12 @@ export function versusAsked(question, groups) {
   const [ox, oy] = [own(x, y), own(y, x)];
   if (!ox.length || !oy.length) return null;
   const all = groups.flat(); const has = (t, w) => words(t).map(stem).some((v) => w.includes(v));
-  return [[x, ...all.filter((t) => t !== x && has(t, ox) && !has(t, oy))].slice(0, 7), [y, ...all.filter((t) => t !== y && has(t, oy) && !has(t, ox))].slice(0, 7)];
+  // "proprietary api llms" beside "open-weight llms": titles say "proprietary llms"
+  const kind = (t, u) => { const w = t.split(' '); return w.length === 3 && stem(w[2]) === stem(u.split(' ').pop()) ? [`${w[0]} ${w[2]}`] : []; };
+  // a concept with one side's word and none of the other's is that side's, all its synonyms with it
+  const whole = (w, o) => groups.filter((g) => g.some((t) => has(t, w)) && !g.some((t) => has(t, o))).flat();
+  const side = (t, u, w, o) => [...new Set([t, ...kind(t, u), ...all.filter((z) => has(z, w) && !has(z, o)), ...whole(w, o)])];
+  return [withNames(side(x, y, ox, oy).slice(0, 7), 0), withNames(side(y, x, oy, ox).slice(0, 7), 1)];
 }
 
 /** What a comparison is to be made on: "across proving cost, finality latency, and EVM equivalence". */
@@ -111,7 +124,9 @@ export function comparedOn(question) {
 /** A point of comparison with the word papers use for it: "finality model" is written about as "finality", "attack economics" as "attack". */
 export function pointWords(group) {
   const bare = group[0].replace(/\s+(?:models?|economics|footprints?|profiles?|characteristics|properties|behaviou?rs?|guarantees|assumptions|considerations|aspects|mechanics)$/, '');
-  return bare === group[0] || group.includes(bare) ? group : [...group, bare];
+  // "privacy-regulated enterprise deployments" are written about under "privacy"
+  const core = group[0].match(/^(privacy|safety|cost|security|latency|energy|resource|compliance)-(?:regulated|sensitive|critical|constrained|conscious|focused)\b/)?.[1];
+  return [...new Set([...group, bare, ...(core ? [core] : [])])];
 }
 
 // "non-drug therapies" is a family of treatments: a search on the phrase finds one or two of them

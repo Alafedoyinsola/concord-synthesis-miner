@@ -1305,3 +1305,19 @@ test('a search plan keeps to what the question asks', async () => {
   assert.equal(lead('Do minimum wages affect jobs?', [['minimum wage'], ['employment rate']]).length, 2);
   assert.equal(lead('Work on growth', [['high temperature'], ['growth']]).length, 2);
 });
+
+test('what stands in brackets beside one side of a comparison is names for that side', async () => {
+  const { versusAsked, pointWords } = await import('../src/question.js');
+  const q = 'Synthesize `Open-Weight LLMs` (Llama/Qwen/Mistral) vs `Proprietary API LLMs` for privacy-regulated enterprise deployments.';
+  const [a, b] = versusAsked(q, [['open-weight llms', 'open-source llms'], ['proprietary llms', 'closed-source llms'], ['privacy compliance', 'data privacy']]);
+  assert.equal(a[0], 'open-weight llms');
+  for (const t of ['llama', 'qwen', 'mistral', 'open-source llms']) assert.ok(a.includes(t), t);
+  assert.equal(b[0], 'proprietary api llms');
+  for (const t of ['proprietary llms', 'closed-source llms']) assert.ok(b.includes(t), t);
+  assert.ok(![...a, ...b].some((t) => /[()/‹›]/.test(t)));
+  const g = [['heat pumps'], ['gas boilers']];
+  const same = versusAsked('heat pumps (n=40) vs gas boilers in old houses (2010-2020)', g);
+  assert.deepEqual(same, g);
+  assert.ok(pointWords(['privacy-regulated enterprise deployments']).includes('privacy'));
+  assert.deepEqual(pointWords(['finality latency']), ['finality latency']);
+});
