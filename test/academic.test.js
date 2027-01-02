@@ -428,3 +428,15 @@ test('a paper whose abstract is in another alphabet does not lead an English que
   assert.equal(order([greek, english], { topic: 'climate change on Arctic sea ice extent', count: 5 }, groups, 2027).length, 2);
   assert.equal(unreadable(greek.abstract, 'κλιματική αλλαγή'), false);
 });
+
+test('a database to query, the number of records and what to report are no part of the subject', () => {
+  const a = readAsk('Bibliography verification: Query Europe PMC for top-cited journal papers covering JAK STAT signaling between 2022 and 2023 and list the first three records. Report DOI, lead author, publication year and title for each.', 2027);
+  assert.equal(a.topic, 'JAK STAT signaling');
+  assert.equal(a.count, 3);
+  assert.deepEqual([a.from, a.to, a.cited], [2022, 2023, true]);
+  const b = readAsk('Query PubMed for papers on coral bleaching and list the top two papers.', 2027);
+  assert.equal(b.topic, 'coral bleaching');
+  assert.equal(b.count, 2);
+  assert.match(readAsk('Find papers on query optimisation and list the first three papers on join ordering', 2027).topic, /join ordering/);
+  assert.match(readAsk('Papers on gender bias in school report cards').topic, /report cards/);
+});

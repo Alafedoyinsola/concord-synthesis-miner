@@ -112,6 +112,8 @@ const LEAD = [
   /^\s*(?:hi|hello|hey|please|kindly|ok|so)[,!\s]+/i,
   /^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?/i, /^\s*(?:i\s*(?:am|'m|’m)\s+(?:looking|searching)\s+for|i\s+(?:need|want|would like|'d like)(?:\s+to\s+(?:find|see|read|get))?|help me\s+(?:to\s+)?(?:find|locate)?)\s*/i,
   /^\s*(?:find|search(?:\s+for)?|look(?:ing)?\s+(?:up|for)|locate|list|show|track\s+down|give|get|fetch|retrieve|identify|recommend|suggest|provide|return|name|cite|pull|discover)\b\s*(?:me\s+|us\s+)?/i,
+  // "Query Europe PMC for ..."
+  /^\s*(?:query|consult|check|browse|use)\s+(?=(?:the\s+)?(?:arxiv|pubmed|google scholar|semantic scholar|openalex|crossref|europe pmc|biorxiv|medrxiv|ssrn|scopus|web of science)\b[^.?]{0,80}\sfor\s)/i,
   /^\s*(?:the\s+)?(?:arxiv|pubmed|google scholar|semantic scholar|openalex|crossref|europe pmc|biorxiv|medrxiv|ssrn|scopus|web of science)(?:\s*(?:,|and|or)\s*(?:arxiv|pubmed|google scholar|semantic scholar|openalex|crossref|scopus))*\s+for\s+/i,
   /^\s*(?:what\s+)?(?:do|does)\s+(?:the\s+)?(?:(?:current|latest|recent|academic|scholarly|scientific|published|peer[- ]reviewed)\s+)*(?:literature|research|stud(?:y|ies)|papers|evidence)\s+(?:say|show|suggest|tell us|report|conclude|find)\s+(?:about|on|regarding)\s+/i,
   /^\s*(?:are there|is there|do you know(?: of)?|what are|what is|which are|which|what|where can i find|who (?:wrote|published|authored))\b\s*(?:any\s+|some\s+)?/i,
@@ -137,7 +139,7 @@ export function topicOf(question, { author = null, journal = null, coauthors = [
   t = t.replace(/[,;]?\s*\b(?:(?:with\s+)?(?:a\s+|an\s+|the\s+)?(?:particular\s+|special\s+)?focus(?:ing|ed)?|concentrating)\s+on\s+(?:(?:the|only|recent|latest|new|current|academic|scholarly|scientific|peer[- ]reviewed)\s+)*(?:research|studies|papers|articles|publications|literature|work|works)\s*(?=[.,;?!]|$)/gi, ' ')
     .replace(/,\s*(?:focus(?:ing|ed)|with (?:a|the) focus|concentrating)\s+on\s+/gi, ', ');
   // a second sentence that only gives instructions
-  t = t.split(/(?<=[.?!])\s+(?=[A-Z])/).filter((s, i) => i === 0 || !/^\s*(?:(?:can|could|would|will) you\b|(?:what|which) (?:is|are|was) (?:it|its|the) ?(?:exact |full |correct )?(?:title|doi|paper|name|authors?)|(?:full |exact )?(?:title|doi|authors?)\b[^.?]{0,40}[.?]?\s*$|please|include|give|list|provide|return|only|exclude|focus|limit|sort|cite|prefer|use|do not|don['’]t|i need|each|for each)\b/i.test(s)).join(' ');
+  t = t.split(/(?<=[.?!])\s+(?=[A-Z])/).filter((s, i) => i === 0 || !/^\s*(?:(?:can|could|would|will) you\b|(?:what|which) (?:is|are|was) (?:it|its|the) ?(?:exact |full |correct )?(?:title|doi|paper|name|authors?)|(?:full |exact )?(?:title|doi|authors?)\b[^.?]{0,40}[.?]?\s*$|please|include|give|list|provide|return|report(?= (?:the |each |its |their |full |exact )*(?:dois?|titles?|(?:\w+ )?authors?|publication|years?|journals?|citations?)\b)|only|exclude|focus|limit|sort|cite|prefer|use|do not|don['’]t|i need|each|for each)\b/i.test(s)).join(' ');
   for (let i = 0; i < 3; i++) for (const re of LEAD) t = t.replace(re, ' ');
   const cut = t.replace(WHAT, ' ');
   if (cut !== t) { t = cut; for (let i = 0; i < 2; i++) t = t.replace(LINK, ' '); } else t = t.replace(/^\s*(?:academic|scholarly|scientific|research)\s+(?:literature|databases?|sources|papers?)\s+(?:on|for|about)\s+/i, ' ');
@@ -174,9 +176,10 @@ export function readAsk(question, now = new Date().getFullYear()) {
   const title = quoted && quotedSubject(q) && words(quoted).length < 9 ? null : quoted;
   // "Electrochemistry bibliography check: cite ..." announces the task
   const bare = q.replace(/^(?:[\w-]+\s+){0,4}(?:bibliography|citation|reference|literature|source)s?\s+(?:check|request|task|query|lookup|search|verification)\s*:\s*(?=\S+\s+\S)/i, '');
-  const topic = quoted ?? topicOf(withoutFacts(bare).replace(/,?\s+(?:and|then)\s+(?:list|show|give|return|provide|report|present|summari[sz]e)\s+(?:me\s+)?(?:the\s+)?(?:first|top|main|key|best|resulting)?\s*(?:\w+\s+)?(?:results?|hits|matches|ones|findings)\b/i, ' '), { author, journal, coauthors });
+  const topic = quoted ?? topicOf(withoutFacts(bare).replace(/,?\s+(?:and|then)\s+(?:list|show|give|return|provide|report|present|summari[sz]e)\s+(?:me\s+)?(?:the\s+)?(?:first|top|main|key|best|resulting)?\s*(?:\w+\s+)?(?:results?|hits|matches|ones|findings|(?:records|entries|items|papers|articles|publications)(?!\s+(?:on|about|of|for|that|which|covering|regarding|in|by|from)\b))\b/i, ' '), { author, journal, coauthors });
   const span = years(q, now);
-  const n = q.match(new RegExp(`\\b(?:top|find|list|give(?: me)?|show(?: me)?|name|cite|least|to|recommend|suggest|the|provide|return|identify|need|want|for)?\\s*${N}\\s+(?:(?!years?|months?|decades?)[\\w-]+\\s+){0,5}?${PAPER}\\b`, 'i'));
+  const n = q.match(new RegExp(`\\b(?:top|find|list|give(?: me)?|show(?: me)?|name|cite|least|to|recommend|suggest|the|provide|return|identify|need|want|for)?\\s*${N}\\s+(?:(?!years?|months?|decades?)[\\w-]+\\s+){0,5}?${PAPER}\\b`, 'i'))
+    ?? q.match(new RegExp(`\\b(?:first|top|best|leading)\\s+${N}\\s+(?:\\w+\\s+)?(?:records|results|entries|hits|matches|items)\\b`, 'i'));
   // an author with the journal or the one year points at one paper
   const placed = !n && Boolean(author && (journal || (span.from && span.from === span.to))) && /\b(?:paper|article|publication|study|preprint)\b(?!s)/i.test(q);
   const single = placed || !n && /\b(?:the|which|what|a|an)\s+(?:\w+\s+){0,3}(?:paper|article|publication|study|preprint)\b(?!s)/i.test(q);
